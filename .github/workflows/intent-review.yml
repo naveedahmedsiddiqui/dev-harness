@@ -1,0 +1,213 @@
+name: Verify and review an implementation or stage document
+# Reusable: a project calls this from its own pull_request workflow, for PRs to main.
+# The project is checked out in project/ and this harness in harness/, so the
+# scripts, agents and skills come from the harness and never from the PR.
+on:
+  workflow_call:
+    inputs:
+      change-prefix:
+        description: 'Change-ID prefix, e.g. CT for CT-002-some-change'
+        type: string
+        required: true
+      check-command:
+        description: 'Shell command that runs the project tests and checks'
+        type: string
+        required: true
+      comment-marker:
+        description: 'Hidden marker for agent-report PR comments, e.g. myproject-agent-report'
+        type: string
+        required: true
+      claude-code-version:
+        description: 'Claude Code release to install, e.g. 2.1.332'
+        type: string
+        required: true
+      python-version:
+        type: string
+        default: '3.12'
+      harness-repository:
+        type: string
+        default: naveedahmedsiddiqui/dev-harness
+      harness-ref:
+        type: string
+        default: main
+    secrets:
+      # Not required: a fork PR has no secrets, and identify skips it before any model runs.
+      ANTHROPIC_API_KEY:
+        required: false
+permissions: {contents: read}
+jobs:
+  identify:
+    runs-on: ubuntu-latest
+    outputs:
+      change: ${{ steps.id.outputs.change }}
+      kind: ${{ steps.id.outputs.kind }}
+      doc: ${{ steps.id.outputs.doc }}
+    defaults:
+      run: {working-directory: project}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: project
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ inputs.harness-repository }}
+          ref: ${{ inputs.harness-ref }}
+          path: harness
+          persist-credentials: false
+      - id: id
+        name: Classify the PR with the trusted harness script
+        env:
+          BRANCH: ${{ github.head_ref }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_NUM: ${{ github.event.pull_request.number }}
+          GH_TOKEN: ${{ github.token }}
+          HARNESS_CHANGE_PREFIX: ${{ inputs.change-prefix }}
+        run: |
+          same_repo=false
+          if [[ "$HEAD_REPO" == "$GITHUB_REPOSITORY" ]]; then
+            same_repo=true
+            gh auth setup-git
+            git fetch --no-tags origin "refs/pull/$PR_NUM/head"
+            [[ "$(git rev-parse FETCH_HEAD)" == "$HEAD_SHA" ]]
+          fi
+          python3 ../harness/plugins/harness/automation/classify.py "$BASE_SHA" "$HEAD_SHA" "$BRANCH" "$same_repo"
+
+  checks:
+    needs: identify
+    if: needs.identify.outputs.kind == 'build'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - uses: actions/setup-python@v5
+        with: {python-version: '${{ inputs.python-version }}'}
+      - name: Exercise PR merge result on a runner without Claude or publishing credentials
+        env: {CHECK_COMMAND: '${{ inputs.check-command }}'}
+        run: |
+          (eval "$CHECK_COMMAND") > "$RUNNER_TEMP/checks.txt" 2>&1
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: harness-checks
+          path: ${{ runner.temp }}/checks.txt
+          if-no-files-found: error
+          overwrite: true
+
+  # Required check. Build PRs: verifier, reviewer, ethics-reviewer, principal-reviewer.
+  # PRs adding one intent, spec or plan: ethics-reviewer and principal-reviewer.
+  # Fails closed when the PR cannot be classified.
+  assess:
+    needs: [identify, checks]
+    if: always() && !cancelled() && (needs.identify.result != 'success' || needs.identify.outputs.change != '')
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    defaults:
+      run: {working-directory: project}
+    steps:
+      - name: Refuse a PR that could not be classified
+        if: needs.identify.result != 'success' || needs.identify.outputs.kind == 'invalid'
+        working-directory: .
+        run: |
+          echo "::error::The PR could not be classified, or it adds stage documents for more than one stage or change. Put each intent, spec or plan in its own PR."
+          exit 1
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: project
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ inputs.harness-repository }}
+          ref: ${{ inputs.harness-ref }}
+          path: harness
+          persist-credentials: false
+      - name: Save candidate evidence and restore the trusted working directory
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_NUM: ${{ github.event.pull_request.number }}
+          GH_TOKEN: ${{ github.token }}
+          KIND: ${{ needs.identify.outputs.kind }}
+          CHANGE: ${{ needs.identify.outputs.change }}
+          DOC: ${{ needs.identify.outputs.doc }}
+        run: |
+          gh auth setup-git
+          git fetch --no-tags origin "refs/pull/$PR_NUM/head"
+          [[ "$(git rev-parse FETCH_HEAD)" == "$HEAD_SHA" ]]
+          mkdir -p .stage-evidence
+          git diff --no-ext-diff --no-textconv "HEAD...$HEAD_SHA" > .stage-evidence/change.diff
+          if [[ "$KIND" == gate ]]; then
+            git show "$HEAD_SHA:intent/$CHANGE/$DOC.md" > .stage-evidence/document.md
+          fi
+      - uses: actions/download-artifact@v4
+        if: needs.identify.outputs.kind == 'build'
+        with: {name: harness-checks, path: project/.stage-evidence}
+      - uses: actions/setup-node@v4
+        with: {node-version: '22'}
+      - env: {VERSION: '${{ inputs.claude-code-version }}'}
+        run: |
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          npm install --global "@anthropic-ai/claude-code@$VERSION"
+      - name: Independent agent review
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          KIND: ${{ needs.identify.outputs.kind }}
+          CHANGE: ${{ needs.identify.outputs.change }}
+          DOC: ${{ needs.identify.outputs.doc }}
+          CHECK_RESULT: ${{ needs.checks.result }}
+          EVIDENCE: .stage-evidence
+          REPORTS: ${{ runner.temp }}/agent-reports
+        run: |
+          if [[ "$KIND" == gate ]]; then
+            python3 ../harness/plugins/harness/automation/stage.py gate "$CHANGE"
+          else
+            echo "GitHub checks job result = $CHECK_RESULT" >> .stage-evidence/checks.txt
+            python3 ../harness/plugins/harness/automation/stage.py review "$CHANGE"
+            test "$CHECK_RESULT" = success
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: agent-reports
+          path: ${{ runner.temp }}/agent-reports
+          if-no-files-found: ignore
+          overwrite: true
+
+  # Posts each agent report as a PR comment, editing that role's earlier comment.
+  # Only this job can write to the PR. It runs no model and no PR code: the script
+  # comes from the harness and the reports are data. The caller must grant
+  # pull-requests: write.
+  comment:
+    needs: [identify, assess]
+    if: always() && !cancelled() && needs.identify.outputs.change != '' && needs.identify.outputs.kind != 'invalid'
+    runs-on: ubuntu-latest
+    permissions: {contents: read, pull-requests: write}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ inputs.harness-repository }}
+          ref: ${{ inputs.harness-ref }}
+          path: harness
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        id: reports
+        continue-on-error: true
+        with: {name: agent-reports, path: agent-reports}
+      - name: Note a run that produced no reports
+        if: steps.reports.outcome != 'success'
+        run: echo "::warning::No agent reports were uploaded, so no PR comments were posted. See the assess job."
+      - name: Post each agent report as a PR comment
+        if: steps.reports.outcome == 'success'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          PR_NUM: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          HARNESS_COMMENT_MARKER: ${{ inputs.comment-marker }}
+        run: python3 harness/plugins/harness/automation/comment.py agent-reports
