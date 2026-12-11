@@ -1,0 +1,14 @@
+{
+  "name": "dev-harness",
+  "owner": {
+    "name": "naveedahmedsiddiqui"
+  },
+  "description": "Shared development harness for this owner's projects.",
+  "plugins": [
+    {
+      "name": "harness",
+      "source": "./plugins/harness",
+      "description": "Review personas, ethics and engineering skills, a secret-path guard hook, and intent-to-build automation."
+    }
+  ]
+}

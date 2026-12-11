@@ -1,0 +1,52 @@
+# Intent automation
+
+The harness turns approved stage documents into proposals for human review, and reviews every proposal before it can merge. A project calls two reusable workflows from this repository, and it keeps its own role agents, project skills, templates, tests and release path.
+
+## What counts as approval
+
+Use a protected main branch. A human approves a PR, then GitHub merges the first version of exactly one stage document for that change. Status text inside a Markdown file has no authority. Each new document for a given change belongs in a separate PR. The router supports distinct changes in one push. Editing existing records does not regenerate downstream work. Review downstream documents manually if upstream requirements change, or start a new intent for a new scope. The initial repository import is ignored.
+
+| Event on GitHub | Role started by CI | Result |
+|---|---|---|
+| Author starts a change in Desktop | Main Claude session, explicitly invoke /harness:capture-intent | Human opens the intent PR |
+| First intent.md merges | researcher followed by designer, with research passed into design | Spec PR |
+| First spec.md merges | planner | Plan PR |
+| First plan.md merges | implementer | Code and tests PR |
+| A PR that adds one intent.md, spec.md or plan.md opens or changes | harness:ethics-reviewer, then harness:principal-reviewer, in the assess job | Pass or fail in the required assess check, with both reports in the job log, the summary and PR comments |
+| Implementation PR opens, reopens or changes | The project's test command, then verifier, reviewer, harness:ethics-reviewer and harness:principal-reviewer in fresh sessions | Check verdict and reports in the assess job log, summary and PR comments |
+
+researcher, designer, planner, implementer, verifier and reviewer are the project's own agents in `.claude/agents/`. The project decides which skills each one preloads, and refers to harness skills as `harness:<skill>`. ethics-reviewer uses harness:ethics. principal-reviewer uses harness:product-need, harness:architecture, harness:data-performance and harness:delivery-operations, applying the sections for that stage.
+
+The CLI selects each role with --agent, so it runs as the active agent for that headless session. CI loads this plugin with --plugin-dir from the same harness checkout as the scripts, so the agents, skills and hook match the scripts that run them. Claude Code does not preload an agent's `skills:` list when the agent is started with --agent, so stage.py puts the full text of each listed skill into the role's system prompt, and stops if one is missing. Write the list on one line: `harness:<skill>` is a plugin skill, and a bare name in a project agent is a project skill in `.claude/skills/`. The verifier and reviewer see the exact PR diff and test evidence. Neither executes candidate code. An ordinary CI runner executes the candidate tests first. Browser evidence remains a manual check unless you add an automated browser job.
+
+## Calling the workflows
+
+The project keeps two short workflows that call these with `uses: <owner>/dev-harness/.github/workflows/<file>@main`:
+
+- `intent-flow.yml`, on push to main and on workflow_dispatch with a `change` input. Inputs: `change-prefix` (for example CT), `retry-change` (pass `${{ inputs.change }}`), `build-paths` (space-separated folders, each ending in /), `build-excluded-suffixes`, `build-instructions` (the same scope in words, for the implementer), `commit-name`, `claude-code-version`, `app-id`. Use `secrets: inherit`. The publish job reads SDLC_APP_PRIVATE_KEY from the `sdlc-publisher` environment (input `publisher-environment`).
+- `intent-review.yml`, on pull_request to main. Inputs: `change-prefix`, `check-command` (the project's tests and checks), `comment-marker` (hidden comment marker, kept per project), `claude-code-version`. Pass ANTHROPIC_API_KEY. The calling job must grant `pull-requests: write` for the comment job.
+
+GitHub names checks from a called workflow `<calling job> / <job>`. If the calling job is `review`, require `review / assess` in the branch ruleset.
+
+## Install once in a project
+
+1. Add the marketplace and enable the plugin in the project's `.claude/settings.json` (`extraKnownMarketplaces` and `enabledPlugins`, as written by `claude plugin marketplace add <owner>/dev-harness --scope project`).
+2. Set the Actions repository variable CLAUDE_CODE_VERSION to an exact, tested npm version of @anthropic-ai/claude-code. Set the Actions secret ANTHROPIC_API_KEY to an API key approved for CI. Each model invocation defaults to a USD 3 estimated cap; adjust HARNESS_BUDGET_USD and job timeouts to your workload.
+3. Create a GitHub App for PR publication. Disable webhooks if unused. Grant repository Contents: read/write, Pull requests: read/write, and the default Metadata permission. Install it on the project repository only. Set the repository variable SDLC_APP_ID. Create the GitHub environment sdlc-publisher, restrict it to main, and place SDLC_APP_PRIVATE_KEY in its environment secrets.
+4. Protect main with PR approval, current checks and stale-review dismissal. Require the project's own validation check and `<calling job> / assess` after these names have appeared. Require human review of workflow and automation changes, in the project and in this repository. Do not run untrusted fork code with the model credential.
+
+## Execution and recovery details
+
+The router computes added intent, spec and plan paths between the push before/after SHAs. It accepts IDs like `<prefix>-002-display-label`. Multiple new stages for one change in one push fail routing. An added spec requires an intent, and an added plan requires both upstream records. Generated files enter through review. The generator has a read-only GitHub token with checkout credentials disabled. Only the implementer gets file-edit tools. A separate publisher applies the exported patch to a clean index and checks the staged file paths and modes against `build-paths` before using its installation token. Keep `build-instructions` in step with `build-paths`.
+
+Each source merge produces a deterministic branch and PR. Rerun a failed Actions run after repairing credentials, increasing a budget or resolving a transient error. If the source workflow or an accepted document needs repair, a rerun uses the old revision. Instead, merge the repair, then start the project's advance workflow with **Run workflow** on main and enter the change ID. The retry runs the stage after the change's latest accepted document, using current main. It is refused from any other branch. A design or plan retry stops if its destination document already exists. Retries publish on a new branch named for the current main SHA. An existing proposal is reused rather than force-pushed. Closing a proposal stops that path. Reopen it to continue. For matrix batches, a failed generation holds publication of the batch until a successful retry.
+
+PR verification uses the GitHub merge result for tests, the project's base-branch agent files, and this harness's scripts and plugin for assessment. A mid-run PR head change aborts that assessment; the new synchronize event starts another. Tests and role verdicts must pass. Reviewers see manual verification gaps in the report. A successful check does not constitute human sign-off.
+
+Stage-document PRs get the same treatment. classify.py gives a same-repo PR the build review when it comes from a generated build branch. A same-repo PR that adds exactly one intent, spec or plan document gets the gate review. The gate reviews the PR's copy of that document against the upstream records already on main. Adding documents for two stages or changes in one PR fails assess. So does a PR that cannot be classified. A PR from a fork is never reviewed by a model. If a persona fails a document, fix the document in the same PR, or record the owner's ruling on the specific item in it. Either push reruns the check. The personas accept a recorded ruling only for the item it names.
+
+Each agent report is also posted as a PR comment, one comment per role. Later runs edit that role's comment instead of adding new ones. A separate comment job posts them with the only PR-write token in the workflow. It runs no model and no PR code. The model job keeps a read-only token. @-mentions in report text are neutralised so they notify nobody.
+
+## References
+
+[Claude Code plugins](https://code.claude.com/docs/en/plugins) · [Claude project subagents and preloaded skills](https://code.claude.com/docs/en/sub-agents) · [Claude CLI flags](https://code.claude.com/docs/en/cli-reference) · [Reusing workflows](https://docs.github.com/en/actions/how-tos/reuse-automations/reuse-workflows).

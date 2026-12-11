@@ -1,0 +1,27 @@
+name: Validate harness
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions: {contents: read}
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - uses: actions/setup-node@v4
+        with: {node-version: '22'}
+      - name: Compile scripts and run tests
+        run: |
+          python3 -m py_compile plugins/harness/automation/*.py plugins/harness/hooks/*.py
+          python3 -m unittest discover -s tests -v
+      - name: Validate the marketplace and plugin manifests
+        env: {VERSION: '${{ vars.CLAUDE_CODE_VERSION }}'}
+        run: |
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || VERSION=2.1.332
+          npm install --global "@anthropic-ai/claude-code@$VERSION"
+          claude plugin validate .
+          claude plugin validate plugins/harness

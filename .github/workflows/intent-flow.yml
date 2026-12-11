@@ -1,0 +1,197 @@
+name: Advance approved stage documents
+# Reusable: a project calls this on push to main, and from workflow_dispatch for a retry.
+# The project is checked out in project/ and this harness in harness/, so the
+# scripts, agents and skills come from the harness.
+on:
+  workflow_call:
+    inputs:
+      change-prefix:
+        description: 'Change-ID prefix, e.g. CT for CT-002-some-change'
+        type: string
+        required: true
+      retry-change:
+        description: 'Change ID to retry (workflow_dispatch only); empty on push'
+        type: string
+        default: ''
+      build-paths:
+        description: 'Space-separated folders a build may change, each ending in /'
+        type: string
+        required: true
+      build-excluded-suffixes:
+        description: 'Space-separated file-name endings a build may not change'
+        type: string
+        default: ''
+      build-instructions:
+        description: 'Build scope told to the implementer; keep it in step with build-paths'
+        type: string
+        required: true
+      commit-name:
+        description: 'Author name for generated proposal commits'
+        type: string
+        required: true
+      commit-email:
+        type: string
+        default: sdlc@example.invalid
+      claude-code-version:
+        description: 'Claude Code release to install, e.g. 2.1.332'
+        type: string
+        required: true
+      app-id:
+        description: 'GitHub App that publishes proposals'
+        type: string
+        required: true
+      publisher-environment:
+        description: 'Environment holding SDLC_APP_PRIVATE_KEY'
+        type: string
+        default: sdlc-publisher
+      harness-repository:
+        type: string
+        default: naveedahmedsiddiqui/dev-harness
+      harness-ref:
+        type: string
+        default: main
+    secrets:
+      ANTHROPIC_API_KEY:
+        required: true
+      # Normally an environment secret of publisher-environment, which the publish job reads.
+      SDLC_APP_PRIVATE_KEY:
+        required: false
+permissions: {contents: read}
+jobs:
+  route:
+    # Retries only from protected main, never from another branch's workflow copy.
+    if: github.event_name == 'push' || github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    outputs:
+      rows: ${{ steps.route.outputs.rows }}
+    defaults:
+      run: {working-directory: project}
+    steps:
+      - uses: actions/checkout@v4
+        with: {path: project, fetch-depth: 0, persist-credentials: false}
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ inputs.harness-repository }}
+          ref: ${{ inputs.harness-ref }}
+          path: harness
+          persist-credentials: false
+      - id: route
+        env:
+          EVENT: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+          AFTER: ${{ github.sha }}
+          RETRY_CHANGE: ${{ inputs.retry-change }}
+          HARNESS_CHANGE_PREFIX: ${{ inputs.change-prefix }}
+        run: |
+          if [[ "$EVENT" == workflow_dispatch ]]; then
+            python3 ../harness/plugins/harness/automation/route.py --retry "$RETRY_CHANGE"
+          else
+            python3 ../harness/plugins/harness/automation/route.py "$BEFORE" "$AFTER"
+          fi
+
+  generate:
+    needs: route
+    if: needs.route.outputs.rows != '[]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.route.outputs.rows) }}
+    defaults:
+      run: {working-directory: project}
+    steps:
+      - uses: actions/checkout@v4
+        with: {path: project, persist-credentials: false}
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ inputs.harness-repository }}
+          ref: ${{ inputs.harness-ref }}
+          path: harness
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with: {node-version: '22'}
+      - name: Install the selected Claude Code release
+        env: {VERSION: '${{ inputs.claude-code-version }}'}
+        run: |
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          npm install --global "@anthropic-ai/claude-code@$VERSION"
+      - name: Run the assigned profiles and export proposed edits
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          STAGE: ${{ matrix.stage }}
+          CHANGE: ${{ matrix.change }}
+          HARNESS_BUILD_INSTRUCTIONS: ${{ inputs.build-instructions }}
+        run: |
+          python3 ../harness/plugins/harness/automation/stage.py "$STAGE" "$CHANGE"
+          git add -A
+          git diff --cached --binary --no-ext-diff > "$RUNNER_TEMP/proposal.patch"
+          test -s "$RUNNER_TEMP/proposal.patch"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: proposal-${{ matrix.change }}-${{ github.sha }}
+          path: ${{ runner.temp }}/proposal.patch
+          overwrite: true
+          retention-days: 7
+
+  publish:
+    environment: ${{ inputs.publisher-environment }}
+    needs: [route, generate]
+    if: needs.generate.result == 'success'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.route.outputs.rows) }}
+    defaults:
+      run: {working-directory: project}
+    steps:
+      - uses: actions/checkout@v4
+        with: {path: project, persist-credentials: false}
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ inputs.harness-repository }}
+          ref: ${{ inputs.harness-ref }}
+          path: harness
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: proposal-${{ matrix.change }}-${{ github.sha }}
+          path: ${{ runner.temp }}/proposal
+      - name: Check allowed files with the trusted harness validator
+        env:
+          STAGE: ${{ matrix.stage }}
+          CHANGE: ${{ matrix.change }}
+          HARNESS_BUILD_PATHS: ${{ inputs.build-paths }}
+          HARNESS_BUILD_EXCLUDED_SUFFIXES: ${{ inputs.build-excluded-suffixes }}
+        run: |
+          git apply --cached "$RUNNER_TEMP/proposal/proposal.patch"
+          python3 ../harness/plugins/harness/automation/scope.py "$STAGE" "$CHANGE"
+      - uses: actions/create-github-app-token@v2
+        id: app
+        with:
+          app-id: ${{ inputs.app-id }}
+          private-key: ${{ secrets.SDLC_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+      - name: Publish a proposal for human review
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          STAGE: ${{ matrix.stage }}
+          CHANGE: ${{ matrix.change }}
+          COMMIT_NAME: ${{ inputs.commit-name }}
+          COMMIT_EMAIL: ${{ inputs.commit-email }}
+        run: |
+          set -euo pipefail
+          branch="automation/$CHANGE/$STAGE-${GITHUB_SHA:0:12}"
+          gh auth setup-git
+          if git ls-remote --exit-code --heads origin "refs/heads/$branch" >/dev/null; then
+            # Resume after a successful push or reuse the original open/closed PR.
+            if [[ -n "$(gh pr list --head "$branch" --base main --state all --json number --jq '.[0].number // empty')" ]]; then
+              echo "Proposal already exists for this merge"; exit 0
+            fi
+          else
+            git -c user.name="$COMMIT_NAME" -c user.email="$COMMIT_EMAIL" commit -m "$CHANGE: $STAGE proposal"
+            git push origin "HEAD:refs/heads/$branch"
+          fi
+          gh pr create --base main --head "$branch" --title "$CHANGE — $STAGE" --body "Source: $GITHUB_SHA. Approved artifacts: intent/$CHANGE/. Stage: $STAGE. Review the proposed changes and required checks."
