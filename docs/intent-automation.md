@@ -1,6 +1,6 @@
 # Intent automation
 
-The harness turns approved stage documents into proposals for human review, and reviews every proposal before it can merge. A project calls two reusable workflows from this repository, and it keeps its own role agents, project skills, templates, tests and release path.
+The harness turns approved stage documents into proposals for human review, and reviews every proposal before it can merge. A project calls two reusable workflows from this repository, and it keeps its own brand and security skills, templates, tests and release path.
 
 ## What counts as approval
 
@@ -15,9 +15,22 @@ Use a protected main branch. A human approves a PR, then GitHub merges the first
 | A PR that adds one intent.md, spec.md or plan.md opens or changes | harness:ethics-reviewer, then harness:principal-reviewer, in the assess job | Pass or fail in the required assess check, with both reports in the job log, the summary and PR comments |
 | Implementation PR opens, reopens or changes | The project's test command, then verifier, reviewer, harness:ethics-reviewer and harness:principal-reviewer in fresh sessions | Check verdict and reports in the assess job log, summary and PR comments |
 
-researcher, designer, planner, implementer, verifier and reviewer are the project's own agents in `.claude/agents/`. The project decides which skills each one preloads, and refers to harness skills as `harness:<skill>`. ethics-reviewer uses harness:ethics. principal-reviewer uses harness:product-need, harness:architecture, harness:data-performance and harness:delivery-operations, applying the sections for that stage.
+All eight roles are plugin agents. They use shared skills as `harness:<skill>`, and two skills that **each project must supply** in `.claude/skills/`: `brand` (product name, vocabulary, wording rules) and `security` (the project's own security limits, on top of harness:security-standards). Short files are fine. CI stops if one is missing. The desktop skips a missing skill without a warning.
 
-The CLI selects each role with --agent, so it runs as the active agent for that headless session. CI loads this plugin with --plugin-dir from the same harness checkout as the scripts, so the agents, skills and hook match the scripts that run them. Claude Code does not preload an agent's `skills:` list when the agent is started with --agent, so stage.py puts the full text of each listed skill into the role's system prompt, and stops if one is missing. Write the list on one line: `harness:<skill>` is a plugin skill, and a bare name in a project agent is a project skill in `.claude/skills/`. The verifier and reviewer see the exact PR diff and test evidence. Neither executes candidate code. An ordinary CI runner executes the candidate tests first. Browser evidence remains a manual check unless you add an automated browser job.
+| Role | Skills |
+|---|---|
+| researcher | harness:security-standards, security, harness:ui-standards |
+| designer | brand, harness:ui-standards, harness:security-standards, security, harness:compliance, harness:ethics, harness:product-need, harness:architecture, harness:delivery-operations |
+| planner | harness:security-standards, security, harness:compliance, harness:ethics, harness:architecture, harness:data-performance, harness:delivery-operations |
+| implementer | brand, harness:ui-standards, harness:security-standards, security, harness:ethics, harness:data-performance, harness:delivery-operations |
+| verifier | harness:ui-standards, harness:compliance |
+| reviewer | harness:security-standards, security, harness:compliance |
+| ethics-reviewer | harness:ethics |
+| principal-reviewer | harness:product-need, harness:architecture, harness:data-performance, harness:delivery-operations, applying the sections for the stage |
+
+Don't give a project skill the same name as a harness skill. The agents also read the project's `CLAUDE.md` for its layout and commands, and the reviewer reads its `REVIEW.md`.
+
+The CLI selects each role with --agent, so it runs as the active agent for that headless session. CI loads this plugin with --plugin-dir from the same harness checkout as the scripts, so the agents, skills and hook match the scripts that run them. Claude Code does not preload an agent's `skills:` list when the agent is started with --agent, so stage.py puts the full text of each listed skill into the role's system prompt, and stops if one is missing. Write the list on one line: `harness:<skill>` is a plugin skill, and a bare name is a project skill in `.claude/skills/`. The verifier and reviewer see the exact PR diff and test evidence. Neither executes candidate code. An ordinary CI runner executes the candidate tests first. Browser evidence remains a manual check unless you add an automated browser job.
 
 ## Calling the workflows
 
@@ -41,7 +54,7 @@ The router computes added intent, spec and plan paths between the push before/af
 
 Each source merge produces a deterministic branch and PR. Rerun a failed Actions run after repairing credentials, increasing a budget or resolving a transient error. If the source workflow or an accepted document needs repair, a rerun uses the old revision. Instead, merge the repair, then start the project's advance workflow with **Run workflow** on main and enter the change ID. The retry runs the stage after the change's latest accepted document, using current main. It is refused from any other branch. A design or plan retry stops if its destination document already exists. Retries publish on a new branch named for the current main SHA. An existing proposal is reused rather than force-pushed. Closing a proposal stops that path. Reopen it to continue. For matrix batches, a failed generation holds publication of the batch until a successful retry.
 
-PR verification uses the GitHub merge result for tests, the project's base-branch agent files, and this harness's scripts and plugin for assessment. A mid-run PR head change aborts that assessment; the new synchronize event starts another. Tests and role verdicts must pass. Reviewers see manual verification gaps in the report. A successful check does not constitute human sign-off.
+PR verification uses the GitHub merge result for tests, the project's base-branch skills and documents, and this harness's agents, scripts and plugin for assessment. A mid-run PR head change aborts that assessment; the new synchronize event starts another. Tests and role verdicts must pass. Reviewers see manual verification gaps in the report. A successful check does not constitute human sign-off.
 
 Stage-document PRs get the same treatment. classify.py gives a same-repo PR the build review when it comes from a generated build branch. A same-repo PR that adds exactly one intent, spec or plan document gets the gate review. The gate reviews the PR's copy of that document against the upstream records already on main. Adding documents for two stages or changes in one PR fails assess. So does a PR that cannot be classified. A PR from a fork is never reviewed by a model. If a persona fails a document, fix the document in the same PR, or record the owner's ruling on the specific item in it. Either push reruns the check. The personas accept a recorded ruling only for the item it names.
 
