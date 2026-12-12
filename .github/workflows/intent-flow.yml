@@ -51,7 +51,8 @@ on:
         type: string
         default: main
     secrets:
-      ANTHROPIC_API_KEY:
+      # From `claude setup-token`. The generating agents sign in with it.
+      CLAUDE_CODE_OAUTH_TOKEN:
         required: true
       # Normally an environment secret of publisher-environment, which the publish job reads.
       SDLC_APP_PRIVATE_KEY:
@@ -118,11 +119,16 @@ jobs:
           npm install --global "@anthropic-ai/claude-code@$VERSION"
       - name: Run the assigned profiles and export proposed edits
         env:
-          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          # Do not set ANTHROPIC_API_KEY here as well: Claude Code would use it instead.
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           STAGE: ${{ matrix.stage }}
           CHANGE: ${{ matrix.change }}
           HARNESS_BUILD_INSTRUCTIONS: ${{ inputs.build-instructions }}
         run: |
+          if [[ -z "$CLAUDE_CODE_OAUTH_TOKEN" ]]; then
+            echo "::error::CLAUDE_CODE_OAUTH_TOKEN is empty. Save it as a repository secret, and use secrets: inherit in the project's intent-flow.yml."
+            exit 1
+          fi
           python3 ../harness/plugins/harness/automation/stage.py "$STAGE" "$CHANGE"
           git add -A
           git diff --cached --binary --no-ext-diff > "$RUNNER_TEMP/proposal.patch"
