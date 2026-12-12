@@ -37,14 +37,14 @@ The CLI selects each role with --agent, so it runs as the active agent for that 
 The project keeps two short workflows that call these with `uses: <owner>/dev-harness/.github/workflows/<file>@main`:
 
 - `intent-flow.yml`, on push to main and on workflow_dispatch with a `change` input. Inputs: `change-prefix` (for example CT), `retry-change` (pass `${{ inputs.change }}`), `build-paths` (space-separated folders, each ending in /), `build-excluded-suffixes`, `build-instructions` (the same scope in words, for the implementer), `commit-name`, `claude-code-version`, `app-id`. Use `secrets: inherit`. The publish job reads SDLC_APP_PRIVATE_KEY from the `sdlc-publisher` environment (input `publisher-environment`).
-- `intent-review.yml`, on pull_request to main. Inputs: `change-prefix`, `check-command` (the project's tests and checks), `comment-marker` (hidden comment marker, kept per project), `claude-code-version`. Pass ANTHROPIC_API_KEY. The calling job must grant `pull-requests: write` for the comment job.
+- `intent-review.yml`, on pull_request to main. Inputs: `change-prefix`, `check-command` (the project's tests and checks), `comment-marker` (hidden comment marker, kept per project), `claude-code-version`. Pass the secret CLAUDE_CODE_OAUTH_TOKEN. The calling job must grant `pull-requests: write` for the comment job.
 
 GitHub names checks from a called workflow `<calling job> / <job>`. If the calling job is `review`, require `review / assess` in the branch ruleset.
 
 ## Install once in a project
 
 1. Add the marketplace and enable the plugin in the project's `.claude/settings.json` (`extraKnownMarketplaces` and `enabledPlugins`, as written by `claude plugin marketplace add <owner>/dev-harness --scope project`).
-2. Set the Actions repository variable CLAUDE_CODE_VERSION to an exact, tested npm version of @anthropic-ai/claude-code. Set the Actions secret ANTHROPIC_API_KEY to an API key approved for CI. Each model invocation defaults to a USD 3 estimated cap; adjust HARNESS_BUDGET_USD and job timeouts to your workload.
+2. Set the Actions repository variable CLAUDE_CODE_VERSION to an exact, tested npm version of @anthropic-ai/claude-code. Set two Actions secrets: CLAUDE_CODE_OAUTH_TOKEN, the one-year token that `claude setup-token` prints, which signs in the reviewers with a Claude plan, and ANTHROPIC_API_KEY, an API key approved for CI, which intent-flow.yml still uses to write specs, plans and builds. Each model invocation defaults to a USD 3 estimated cap; adjust HARNESS_BUDGET_USD and job timeouts to your workload.
 3. Create a GitHub App for PR publication. Disable webhooks if unused. Grant repository Contents: read/write, Pull requests: read/write, and the default Metadata permission. Install it on the project repository only. Set the repository variable SDLC_APP_ID. Create the GitHub environment sdlc-publisher, restrict it to main, and place SDLC_APP_PRIVATE_KEY in its environment secrets.
 4. Protect main with PR approval, current checks and stale-review dismissal. Require the project's own validation check and `<calling job> / assess` after these names have appeared. Require human review of workflow and automation changes, in the project and in this repository. Do not run untrusted fork code with the model credential.
 
