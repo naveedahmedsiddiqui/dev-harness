@@ -1,6 +1,6 @@
 # Intent automation
 
-The harness turns approved stage documents into proposals for human review, and reviews every proposal before it can merge. A project calls two reusable workflows from this repository, and it keeps its own brand and security skills, templates, tests and release path.
+The harness turns approved stage documents into proposals for human review, and reviews every proposal before it can merge. A project calls three reusable workflows from this repository, and it keeps its own brand and security skills, templates, tests and release path.
 
 ## What counts as approval
 
@@ -34,17 +34,18 @@ The CLI selects each role with --agent, so it runs as the active agent for that 
 
 ## Calling the workflows
 
-The project keeps two short workflows that call these with `uses: <owner>/dev-harness/.github/workflows/<file>@main`:
+The project keeps three short workflows that call these with `uses: <owner>/dev-harness/.github/workflows/<file>@main`:
 
 - `intent-flow.yml`, on push to main and on workflow_dispatch with a `change` input. Inputs: `change-prefix` (for example CT), `retry-change` (pass `${{ inputs.change }}`), `build-paths` (space-separated folders, each ending in /), `build-excluded-suffixes`, `build-instructions` (the same scope in words, for the implementer), `commit-name`, `claude-code-version`, `app-id`. Use `secrets: inherit`. The publish job reads SDLC_APP_PRIVATE_KEY from the `sdlc-publisher` environment (input `publisher-environment`).
 - `intent-review.yml`, on pull_request to main. Inputs: `change-prefix`, `check-command` (the project's tests and checks), `comment-marker` (hidden comment marker, kept per project), `claude-code-version`. Pass the secret CLAUDE_CODE_OAUTH_TOKEN. The calling job must grant `pull-requests: write` for the comment job.
+- `address-comments.yml`, on workflow_dispatch with a `pr` input. Inputs: `pr` (pass `${{ inputs.pr }}`), `change-prefix`, `build-paths`, `build-excluded-suffixes`, `build-instructions`, `comment-marker`, `commit-name`, `claude-code-version` and `app-id` as above, `ignored-authors` (accounts never answered), `max-threads` (default 10). Use `secrets: inherit`. The calling job must grant `pull-requests: read`. Set a concurrency group in the calling workflow, so two runs never answer the same thread. GitHub offers the workflow only once its file is on main.
 
 GitHub names checks from a called workflow `<calling job> / <job>`. If the calling job is `review`, require `review / assess` in the branch ruleset.
 
 ## Install once in a project
 
 1. Add the marketplace and enable the plugin in the project's `.claude/settings.json` (`extraKnownMarketplaces` and `enabledPlugins`, as written by `claude plugin marketplace add <owner>/dev-harness --scope project`).
-2. Set the Actions repository variable CLAUDE_CODE_VERSION to an exact, tested npm version of @anthropic-ai/claude-code. Set the Actions secret CLAUDE_CODE_OAUTH_TOKEN to the one-year token that `claude setup-token` prints. Both workflows sign in to a Claude plan with it. Replace it before it expires. Each model invocation defaults to a USD 3 estimated cap; adjust HARNESS_BUDGET_USD and job timeouts to your workload.
+2. Set the Actions repository variable CLAUDE_CODE_VERSION to an exact, tested npm version of @anthropic-ai/claude-code. Set the Actions secret CLAUDE_CODE_OAUTH_TOKEN to the one-year token that `claude setup-token` prints. All three workflows sign in to a Claude plan with it. Replace it before it expires. Each model invocation defaults to a USD 3 estimated cap; adjust HARNESS_BUDGET_USD and job timeouts to your workload.
 3. Create a GitHub App for PR publication. Disable webhooks if unused. Grant repository Contents: read/write, Pull requests: read/write, and the default Metadata permission. Install it on the project repository only. Set the repository variable SDLC_APP_ID. Create the GitHub environment sdlc-publisher, restrict it to main, and place SDLC_APP_PRIVATE_KEY in its environment secrets.
 4. Protect main with PR approval, current checks and stale-review dismissal. Require the project's own validation check and `<calling job> / assess` after these names have appeared. Require human review of workflow and automation changes, in the project and in this repository. Do not run untrusted fork code with the model credential.
 
@@ -80,6 +81,28 @@ A verdict milder than its own findings is raised to match them. If one reviewer 
     python3 <harness>/plugins/harness/automation/summarize_reviews.py intent <reports folder>
 
 On the PR there is one summary comment with a row per reviewer, and one comment per reviewer with the full report. Later runs edit these comments instead of adding new ones. A separate comment job posts them with the only PR-write token in the workflow. It runs no model and no PR code. The model job keeps a read-only token. @-mentions in report text are neutralised so they notify nobody.
+
+## Answering review comments
+
+Comment on lines of a PR under **Files changed**, as you would for a colleague. Nothing runs when you comment. When you are ready, start the project's `address-comments.yml` workflow on main, with a PR number or empty for every open PR. From Claude Code, `/harness:address-comments` starts it for you. There is no schedule.
+
+1. **Scan, no model.** `find_open_threads.py` lists the unresolved threads whose latest comment is from a person with write access and has no answer yet. If there are none, the run ends. Conversation comments are not read, because they cannot be resolved. Fork PRs, PRs that don't target main, and accounts in `ignored-authors` are skipped.
+2. **Decide.** The role that owns the file answers: designer for spec.md, planner for plan.md, principal-reviewer for intent.md and everything else. A thread it flags for ethics is decided by the ethics-reviewer. The rules are in the `harness:comment-answers` skill.
+3. **Fix.** A PR that adds a stage document can only have that document changed, by exact text replacement, and never its Owner or Status line. Any other PR can only have files under `build-paths` changed, by the implementer. For other files the role can only reply.
+4. **Publish.** A separate job with the GitHub App's token checks the changed files again, opens one fix PR into the original PR's branch, and replies in each thread. It runs no model and no PR code.
+
+| Reply | Meaning |
+|---|---|
+| Fix | The change is in the linked fix PR |
+| Fix needed, not made | The role agrees, but the harness could not make the change; the reply says why |
+| Explain | An answer, with no change |
+| Push back | The role disagrees; you decide |
+
+The PR also gets one comment with a table of the latest run. The harness never resolves a thread and never merges. To continue a thread, reply in it and run again: only threads with a new comment are answered. Merge or close a fix PR before you ask for more fixes on the same PR, since a new run starts from the PR's branch and doesn't include unmerged fixes.
+
+The fix PR runs the checks the project starts for PRs to any branch. The full review runs on the original PR once the fix is merged into it. That merge is a push to the PR, so it dismisses an earlier approval if main is set up to do that.
+
+A run answers at most `max-threads` threads per PR, longest-waiting first, and each model call has the HARNESS_BUDGET_USD cap. A role that does not finish leaves its threads unanswered and fails the run; run it again to retry.
 
 ## References
 
