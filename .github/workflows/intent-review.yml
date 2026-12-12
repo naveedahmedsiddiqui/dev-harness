@@ -101,12 +101,17 @@ jobs:
 
   # Required check. Build PRs: verifier, reviewer, ethics-reviewer, principal-reviewer.
   # PRs adding one intent, spec or plan: ethics-reviewer and principal-reviewer.
-  # Fails closed when the PR cannot be classified.
+  # config/roster.json lists them. A project can override it in .claude/harness/roster.json,
+  # which is read from the base branch, so a PR cannot drop its own reviewers.
+  # Fails closed when the PR cannot be classified or a reviewer on the roster has no report.
   assess:
     needs: [identify, checks]
     if: always() && !cancelled() && (needs.identify.result != 'success' || needs.identify.outputs.change != '')
     runs-on: ubuntu-latest
     timeout-minutes: 40
+    outputs:
+      # Lets comment fetch this attempt's reports, not those of an earlier attempt.
+      reports: agent-reports-${{ github.run_attempt }}
     defaults:
       run: {working-directory: project}
     steps:
@@ -128,7 +133,8 @@ jobs:
           ref: ${{ inputs.harness-ref }}
           path: harness
           persist-credentials: false
-      - name: Save candidate evidence and restore the trusted working directory
+      - id: evidence
+        name: Save candidate evidence and restore the trusted working directory
         env:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           PR_NUM: ${{ github.event.pull_request.number }}
@@ -172,24 +178,36 @@ jobs:
             python3 ../harness/plugins/harness/automation/stage.py review "$CHANGE"
             test "$CHECK_RESULT" = success
           fi
+      - name: Summarize the reviews against the roster
+        if: always() && steps.evidence.outcome == 'success'
+        env:
+          STAGE: ${{ needs.identify.outputs.doc || 'build' }}
+          CHECK_RESULT: ${{ needs.identify.outputs.kind == 'build' && needs.checks.result || '' }}
+          REPORTS: ${{ runner.temp }}/agent-reports
+        run: python3 ../harness/plugins/harness/automation/summarize_reviews.py "$STAGE"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: agent-reports
+          name: agent-reports-${{ github.run_attempt }}
           path: ${{ runner.temp }}/agent-reports
           if-no-files-found: ignore
           overwrite: true
 
-  # Posts each agent report as a PR comment, editing that role's earlier comment.
+  # Posts the summary table and each agent report as PR comments, editing the earlier ones.
   # Only this job can write to the PR. It runs no model and no PR code: the script
   # comes from the harness and the reports are data. The caller must grant
   # pull-requests: write.
   comment:
-    needs: [identify, assess]
+    needs: [identify, checks, assess]
     if: always() && !cancelled() && needs.identify.outputs.change != '' && needs.identify.outputs.kind != 'invalid'
     runs-on: ubuntu-latest
     permissions: {contents: read, pull-requests: write}
     steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: project
+          persist-credentials: false
       - uses: actions/checkout@v4
         with:
           repository: ${{ inputs.harness-repository }}
@@ -199,16 +217,18 @@ jobs:
       - uses: actions/download-artifact@v4
         id: reports
         continue-on-error: true
-        with: {name: agent-reports, path: agent-reports}
+        with: {name: '${{ needs.assess.outputs.reports }}', path: agent-reports}
       - name: Note a run that produced no reports
         if: steps.reports.outcome != 'success'
-        run: echo "::warning::No agent reports were uploaded, so no PR comments were posted. See the assess job."
-      - name: Post each agent report as a PR comment
-        if: steps.reports.outcome == 'success'
+        run: echo "::warning::No agent reports were uploaded, so the summary shows every reviewer as missing. See the assess job."
+      - name: Post the summary and each agent report as PR comments
+        working-directory: project
         env:
+          STAGE: ${{ needs.identify.outputs.doc || 'build' }}
+          CHECK_RESULT: ${{ needs.identify.outputs.kind == 'build' && needs.checks.result || '' }}
           GITHUB_TOKEN: ${{ github.token }}
           PR_NUM: ${{ github.event.pull_request.number }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           HARNESS_COMMENT_MARKER: ${{ inputs.comment-marker }}
-        run: python3 harness/plugins/harness/automation/comment.py agent-reports
+        run: python3 ../harness/plugins/harness/automation/comment.py "$STAGE" ../agent-reports

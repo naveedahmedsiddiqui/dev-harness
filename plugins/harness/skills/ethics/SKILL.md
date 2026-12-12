@@ -20,8 +20,8 @@ Deceptive copy or dark patterns. Manipulating or exploiting vulnerable users. Un
 
 ## How to decide
 
-- **Clear violation:** fail. Name the category, file and line or section, and the evidence.
-- **Uncertain:** fail with "needs owner ruling" and the exact question. Do not issue a religious ruling of your own. Escalate to the named owner (CODEOWNERS for the record).
+- **Clear violation:** block. Name the category, file and line or section, and the evidence.
+- **Uncertain:** block with "needs owner ruling" and the exact question. Do not issue a religious ruling of your own. Escalate to the named owner (CODEOWNERS for the record).
 - **Owner ruling recorded:** an approved intent, spec or plan may record the owner's ruling for a specific item. Accept a recorded ruling for that item only; still check everything else.
 - Suggest a permitted alternative where one is obvious, for example a fixed, disclosed service charge instead of time-based interest, or an opt-in summary instead of engagement notifications.
 - Review the change in front of you and what it newly enables. Report pre-existing concerns as non-blocking notes.

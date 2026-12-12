@@ -4,10 +4,10 @@ A Claude Code plugin marketplace with one plugin, `harness`: the development har
 
 ## What the harness plugin provides
 
-- Skills: `harness:ethics`, `harness:product-need`, `harness:architecture`, `harness:data-performance`, `harness:delivery-operations`, `harness:compliance`, `harness:ui-standards`, `harness:security-standards`, `harness:capture-intent`.
+- Skills: `harness:ethics`, `harness:product-need`, `harness:architecture`, `harness:data-performance`, `harness:delivery-operations`, `harness:compliance`, `harness:ui-standards`, `harness:security-standards`, `harness:review-report`, `harness:capture-intent`.
 - Agents: `harness:researcher`, `harness:designer`, `harness:planner`, `harness:implementer`, `harness:verifier`, `harness:reviewer`, `harness:ethics-reviewer`, `harness:principal-reviewer`.
 - A PreToolUse hook that blocks Write and Edit under `secrets/` and `.env*` paths. It guards the file tools only; it does not constrain shell commands.
-- Automation scripts in `plugins/harness/automation/` and two reusable GitHub workflows in `.github/workflows/` that advance approved intent, spec and plan documents and review every proposal. See [docs/intent-automation.md](docs/intent-automation.md).
+- Automation scripts in `plugins/harness/automation/` and two reusable GitHub workflows in `.github/workflows/` that advance approved intent, spec and plan documents and review every proposal, with a table of who reviewed it and what each found. See [docs/intent-automation.md](docs/intent-automation.md).
 
 Each project must supply two skills of its own in `.claude/skills/`: `brand` and `security`. The agents load them next to the shared ones. Projects also keep their templates, tests and release workflows.
 

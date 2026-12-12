@@ -1,0 +1,6 @@
+{
+  "intent": ["ethics-reviewer", "principal-reviewer"],
+  "spec": ["ethics-reviewer", "principal-reviewer"],
+  "plan": ["ethics-reviewer", "principal-reviewer"],
+  "build": ["verifier", "reviewer", "ethics-reviewer", "principal-reviewer"]
+}
