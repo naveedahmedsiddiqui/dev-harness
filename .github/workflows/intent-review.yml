@@ -163,6 +163,7 @@ jobs:
           CHECK_RESULT: ${{ needs.checks.result }}
           EVIDENCE: .stage-evidence
           REPORTS: ${{ runner.temp }}/agent-reports
+          HARNESS_CHECK_COMMAND: ${{ inputs.check-command }}
         run: |
           if [[ "$KIND" == gate ]]; then
             python3 ../harness/plugins/harness/automation/stage.py gate "$CHANGE"

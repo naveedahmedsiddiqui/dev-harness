@@ -20,7 +20,7 @@ class StageSkillTests(unittest.TestCase):
 
     def agent(self, skills):
         Path('.claude/agents').mkdir(parents=True, exist_ok=True)
-        Path('.claude/agents/designer.md').write_text(f'---\nname: designer\n{skills}---\nBody\n', encoding='utf-8')
+        Path('.claude/agents/custom.md').write_text(f'---\nname: custom\n{skills}---\nBody\n', encoding='utf-8')
 
     def project_skill(self, name, text):
         folder = Path('.claude/skills', name)
@@ -33,10 +33,30 @@ class StageSkillTests(unittest.TestCase):
         for name in ('product-need', 'architecture', 'data-performance', 'delivery-operations'):
             self.assertIn(skill(name), text)
 
+    def test_plugin_agents_need_the_project_skills(self):
+        with self.assertRaises(SystemExit):
+            stage.skills_text('designer')
+        self.project_skill('brand', 'PROJECT BRAND RULES')
+        self.project_skill('security', 'PROJECT SECURITY RULES')
+        for role in ('researcher', 'designer', 'planner', 'implementer', 'verifier', 'reviewer'):
+            with self.subTest(role=role):
+                self.assertEqual(stage.find_agent(role)[0], 'harness:' + role)
+                text = stage.skills_text(role)
+                if role != 'verifier':
+                    self.assertIn('PROJECT SECURITY RULES', text)
+                    self.assertIn(skill('security-standards'), text)
+
+    def test_plugin_agents_prefix_their_plugin_skills(self):
+        # On the desktop a bare name is taken from the project first, so only project skills may be bare.
+        for path in (ROOT / 'plugins/harness/agents').glob('*.md'):
+            line = next(l for l in path.read_text(encoding='utf-8').splitlines() if l.startswith('skills:'))
+            names = [n.strip() for n in line[len('skills:'):].strip(' []').split(',')]
+            self.assertLessEqual({n for n in names if not n.startswith('harness:')}, {'brand', 'security'}, path.name)
+
     def test_project_agent_mixes_project_and_plugin_skills(self):
         self.project_skill('brand', 'PROJECT BRAND RULES')
         self.agent('skills: [brand, harness:ethics]\n')
-        text = stage.skills_text('designer')
+        text = stage.skills_text('custom')
         self.assertIn('PROJECT BRAND RULES', text)
         self.assertIn(skill('ethics'), text)
 
@@ -45,11 +65,11 @@ class StageSkillTests(unittest.TestCase):
             with self.subTest(value=value):
                 self.agent(f'skills: {value}\n')
                 with self.assertRaises(SystemExit):
-                    stage.skills_text('designer')
+                    stage.skills_text('custom')
 
     def test_no_skills_list_is_allowed_but_no_agent_is_not(self):
         self.agent('')
-        self.assertEqual(stage.skills_text('designer'), '')
+        self.assertEqual(stage.skills_text('custom'), '')
         with self.assertRaises(SystemExit):
             stage.skills_text('nobody')
 

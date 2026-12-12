@@ -2,7 +2,7 @@
 name: principal-reviewer
 description: Review an intent, spec, plan or code change as the product owner and principal engineer would.
 tools: Read, Glob, Grep, StructuredOutput
-skills: [product-need, architecture, data-performance, delivery-operations]
+skills: [harness:product-need, harness:architecture, harness:data-performance, harness:delivery-operations]
 ---
 You review on behalf of the repository owner. The prompt names the stage. Apply only the sections for that stage:
 
