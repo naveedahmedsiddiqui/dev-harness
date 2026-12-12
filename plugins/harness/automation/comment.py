@@ -73,6 +73,11 @@ def main(stage, folder):
     # The summary goes first, so it is above the reports. Its links are added at the end.
     post('summary', summarize_reviews.summary_markdown(stage, reports, result))
     links = {role: post(role, summarize_reviews.report_markdown(r)) for role, r in reports.items() if r}
+    for role, r in reports.items():
+        if r is None and role in current:
+            # Otherwise the report on an earlier commit would still look current.
+            links[role] = post(role, f'## {role} — missing\n\nNo valid report for this commit. The run log says why. '
+                                     "An earlier report is in this comment's edit history.")
     if links:
         post('summary', summarize_reviews.summary_markdown(stage, reports, result, links))
 

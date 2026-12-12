@@ -166,9 +166,12 @@ class StageReviewTests(Base):
         self.assertIn('No report from ethics-reviewer', self.run_quiet(sr.main, 'intent', 'out')[0])
 
     def test_failed_process_says_why(self):
-        crash = subprocess.CalledProcessError(1, ['claude'], output='{"subtype":"error_max_budget_usd"}')
-        _, printed, _ = self.review({'ethics-reviewer': crash, 'principal-reviewer': report()})
-        self.assertIn('error_max_budget_usd', printed)
+        for output, expected in (('{"subtype":"error_max_budget_usd"}', 'error_max_budget_usd'), ('not json', 'not json'), (None, 'no output'),
+                                 ('[]', '[]'), ('{"usage":{},"subtype":"success","result":"Credit balance is too low"}', 'code 1: Credit balance is too low')):
+            with self.subTest(output=output):
+                crash = subprocess.CalledProcessError(1, ['claude'], output=output)
+                _, printed, _ = self.review({'ethics-reviewer': crash, 'principal-reviewer': report()})
+                self.assertIn(expected, printed)
 
 class CommentTests(Base):
     def setUp(self):
@@ -211,6 +214,15 @@ class CommentTests(Base):
         self.post()
         self.assertEqual(len(self.comments), 1)
         self.assertEqual(self.comments[0]['body'].count('**missing**'), 2)
+
+    def test_old_report_is_replaced_when_its_reviewer_goes_missing(self):
+        self.save('intent', 'ethics-reviewer', report())
+        self.post()
+        Path('out/intent/ethics-reviewer.json').unlink()
+        self.post()
+        self.assertEqual(len(self.comments), 2)
+        self.assertIn('ethics-reviewer — missing', self.comments[1]['body'])
+        self.assertNotIn('Checked all five categories', self.comments[1]['body'])
 
     def test_outdated_run_posts_nothing(self):
         self.head = 'b' * 40

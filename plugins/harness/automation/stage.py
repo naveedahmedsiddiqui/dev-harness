@@ -132,6 +132,18 @@ def main(stage,change):
                 f'The project check command is: {command}. Stage: build. ')
     review(context, 'build')
 
+def failure_reason(e):
+    """Say in one line why a reviewer left no report."""
+    if not isinstance(e, subprocess.CalledProcessError):
+        return f'{type(e).__name__}: {e}'
+    # Not str(e): that repeats the whole command line. Claude puts its reason in the JSON result.
+    try:
+        result = json.loads(e.stdout)
+        detail = result.get('result') or result['subtype']
+    except (TypeError, ValueError, KeyError, AttributeError):
+        detail = (e.stdout or 'no output')[-1000:]
+    return f'claude exited with code {e.returncode}: {detail}'
+
 def review(context, stage):
     """Run each reviewer on the stage's roster in turn and save its report.
 
@@ -152,8 +164,7 @@ def review(context, stage):
         try:
             report = summarize_reviews.check_report(ask(role, context, schema), role, stage)
         except (SystemExit, Exception) as e:
-            # Not str(e) for a failed process: that repeats the whole command line.
-            why = f'claude exited with code {e.returncode}: {(e.stdout or "")[-1000:]}' if isinstance(e, subprocess.CalledProcessError) else f'{type(e).__name__}: {e}'
+            why = failure_reason(e)
             log_untrusted(f'{role}: no report', why)
             continue
         (folder/(role+'.json')).write_text(json.dumps(report, indent=2, ensure_ascii=False)+'\n', encoding='utf-8')
