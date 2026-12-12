@@ -1,0 +1,28 @@
+{
+  "type": "object",
+  "properties": {
+    "persona": {"type": "string", "description": "Filled in by stage.py."},
+    "stage": {"type": "string", "enum": ["intent", "spec", "plan", "build"], "description": "Filled in by stage.py."},
+    "reviewed": {"type": "string", "minLength": 1, "description": "One to three sentences: what you read and which checks you applied."},
+    "verdict": {"type": "string", "enum": ["pass", "concerns", "block"], "description": "block: at least one blocking finding. concerns: advisory findings only. pass: no findings."},
+    "findings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "severity": {"type": "string", "enum": ["blocking", "advisory"]},
+          "title": {"type": "string", "minLength": 1, "description": "The problem in one short plain sentence, up to 120 characters."},
+          "location": {"type": "string", "minLength": 1, "description": "File and line, or document section."},
+          "detail": {"type": "string", "minLength": 1, "description": "The evidence and why it matters. Markdown."},
+          "fix": {"type": "string", "minLength": 1, "description": "What to change, or the exact question for the owner."}
+        },
+        "required": ["severity", "title", "location", "detail", "fix"],
+        "additionalProperties": false
+      }
+    },
+    "no_findings_reason": {"type": "string", "description": "Required when findings is empty: one or two sentences on why there is nothing to raise. Otherwise an empty string."},
+    "notes": {"type": "string", "description": "Anything useful that is not a finding, such as acceptance cases proven and manual checks that remain. Markdown. May be empty."}
+  },
+  "required": ["persona", "stage", "reviewed", "verdict", "findings", "no_findings_reason", "notes"],
+  "additionalProperties": false
+}

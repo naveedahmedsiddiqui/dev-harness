@@ -1,12 +1,14 @@
-"""Post each agent report as a PR comment, editing the earlier comment from the same role.
+"""Post the review summary and each agent report as PR comments, editing earlier ones.
 
-Usage: comment.py REPORTS_DIR
+Usage: comment.py STAGE REPORTS_DIR     run from the project folder, for its roster
 Env:   GITHUB_TOKEN, GITHUB_REPOSITORY, PR_NUM, HEAD_SHA, RUN_URL
+       CHECK_RESULT            build only: result of the project's own checks
        HARNESS_COMMENT_MARKER  hidden marker name, e.g. myproject-agent-report
-Each report file is named <n>-<role>.md, as stage.py writes them.
+Reports are REPORTS_DIR/<stage>/<persona>.json, as stage.py writes them. The summary lists
+every reviewer on the roster, so it is posted even when no report was saved.
 """
 import json, os, re, sys, urllib.request
-from pathlib import Path
+import summarize_reviews
 
 LIMIT = 60000  # GitHub rejects comment bodies over 65536 characters
 BOT = 'github-actions[bot]'
@@ -47,24 +49,37 @@ def existing_comments(repo, pr):
             return found
         page += 1
 
-def main(folder):
-    files = sorted(Path(folder).glob('*.md'), key=lambda p: int(p.name.split('-', 1)[0]))
-    if not files:
-        print('No reports to post.')
-        return
-    repo, pr = os.environ['GITHUB_REPOSITORY'], os.environ['PR_NUM']
+def main(stage, folder):
+    repo, pr, head = os.environ['GITHUB_REPOSITORY'], os.environ['PR_NUM'], os.environ['HEAD_SHA']
     if not re.fullmatch(r'[0-9]+', pr):
         sys.exit('Invalid PR number.')
+    if api('GET', f'/repos/{repo}/pulls/{pr}')['head']['sha'] != head:
+        print('The PR has a newer commit. Its own run posts the comments.')
+        return
+    reports = summarize_reviews.load_reports(stage, folder)
+    result = os.environ.get('CHECK_RESULT', '')
     current = existing_comments(repo, pr)
-    for path in files:
-        role = path.stem.split('-', 1)[1]
-        body = render(role, path.read_text(encoding='utf-8'), os.environ['HEAD_SHA'], os.environ['RUN_URL'])
+
+    def post(role, text):
+        body = render(role, text, head, os.environ['RUN_URL'])
         if role in current:
-            api('PATCH', f'/repos/{repo}/issues/comments/{current[role]}', {'body': body})
-            print('Updated comment for', role)
+            done = api('PATCH', f'/repos/{repo}/issues/comments/{current[role]}', {'body': body})
         else:
-            api('POST', f'/repos/{repo}/issues/{pr}/comments', {'body': body})
-            print('Posted comment for', role)
+            done = api('POST', f'/repos/{repo}/issues/{pr}/comments', {'body': body})
+        print('Updated' if role in current else 'Posted', 'comment for', role)
+        current[role] = done['id']
+        return done['html_url']
+
+    # The summary goes first, so it is above the reports. Its links are added at the end.
+    post('summary', summarize_reviews.summary_markdown(stage, reports, result))
+    links = {role: post(role, summarize_reviews.report_markdown(r)) for role, r in reports.items() if r}
+    for role, r in reports.items():
+        if r is None and role in current:
+            # Otherwise the report on an earlier commit would still look current.
+            links[role] = post(role, f'## {role} — missing\n\nNo valid report for this commit. The run log says why. '
+                                     "An earlier report is in this comment's edit history.")
+    if links:
+        post('summary', summarize_reviews.summary_markdown(stage, reports, result, links))
 
 if __name__ == '__main__':
-    main(sys.argv[1])
+    main(*sys.argv[1:])

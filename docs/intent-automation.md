@@ -12,8 +12,8 @@ Use a protected main branch. A human approves a PR, then GitHub merges the first
 | First intent.md merges | researcher followed by designer, with research passed into design | Spec PR |
 | First spec.md merges | planner | Plan PR |
 | First plan.md merges | implementer | Code and tests PR |
-| A PR that adds one intent.md, spec.md or plan.md opens or changes | harness:ethics-reviewer, then harness:principal-reviewer, in the assess job | Pass or fail in the required assess check, with both reports in the job log, the summary and PR comments |
-| Implementation PR opens, reopens or changes | The project's test command, then verifier, reviewer, harness:ethics-reviewer and harness:principal-reviewer in fresh sessions | Check verdict and reports in the assess job log, summary and PR comments |
+| A PR that adds one intent.md, spec.md or plan.md opens or changes | harness:ethics-reviewer, then harness:principal-reviewer, in the assess job | Pass or fail in the required assess check, with a summary table and both reports in the run summary and PR comments |
+| Implementation PR opens, reopens or changes | The project's test command, then verifier, reviewer, harness:ethics-reviewer and harness:principal-reviewer in fresh sessions | Pass or fail in the required assess check, with a summary table and the reports in the run summary and PR comments |
 
 All eight roles are plugin agents. They use shared skills as `harness:<skill>`, and two skills that **each project must supply** in `.claude/skills/`: `brand` (product name, vocabulary, wording rules) and `security` (the project's own security limits, on top of harness:security-standards). Short files are fine. CI stops if one is missing. The desktop skips a missing skill without a warning.
 
@@ -23,10 +23,10 @@ All eight roles are plugin agents. They use shared skills as `harness:<skill>`, 
 | designer | brand, harness:ui-standards, harness:security-standards, security, harness:compliance, harness:ethics, harness:product-need, harness:architecture, harness:delivery-operations |
 | planner | harness:security-standards, security, harness:compliance, harness:ethics, harness:architecture, harness:data-performance, harness:delivery-operations |
 | implementer | brand, harness:ui-standards, harness:security-standards, security, harness:ethics, harness:data-performance, harness:delivery-operations |
-| verifier | harness:ui-standards, harness:compliance |
-| reviewer | harness:security-standards, security, harness:compliance |
-| ethics-reviewer | harness:ethics |
-| principal-reviewer | harness:product-need, harness:architecture, harness:data-performance, harness:delivery-operations, applying the sections for the stage |
+| verifier | harness:ui-standards, harness:compliance, harness:review-report |
+| reviewer | harness:security-standards, security, harness:compliance, harness:review-report |
+| ethics-reviewer | harness:ethics, harness:review-report |
+| principal-reviewer | harness:product-need, harness:architecture, harness:data-performance, harness:delivery-operations, applying the sections for the stage, and harness:review-report |
 
 Don't give a project skill the same name as a harness skill. The agents also read the project's `CLAUDE.md` for its layout and commands, and the reviewer reads its `REVIEW.md`.
 
@@ -58,7 +58,28 @@ PR verification uses the GitHub merge result for tests, the project's base-branc
 
 Stage-document PRs get the same treatment. classify.py gives a same-repo PR the build review when it comes from a generated build branch. A same-repo PR that adds exactly one intent, spec or plan document gets the gate review. The gate reviews the PR's copy of that document against the upstream records already on main. Adding documents for two stages or changes in one PR fails assess. So does a PR that cannot be classified. A PR from a fork is never reviewed by a model. If a persona fails a document, fix the document in the same PR, or record the owner's ruling on the specific item in it. Either push reruns the check. The personas accept a recorded ruling only for the item it names.
 
-Each agent report is also posted as a PR comment, one comment per role. Later runs edit that role's comment instead of adding new ones. A separate comment job posts them with the only PR-write token in the workflow. It runs no model and no PR code. The model job keeps a read-only token. @-mentions in report text are neutralised so they notify nobody.
+## Who reviewed what
+
+Every reviewer returns the same report: what it reviewed, a verdict, its findings, and a reason when it has none. The shape is in `plugins/harness/config/review-report.schema.json`, and the `harness:review-report` skill explains it.
+
+| Verdict | Meaning | Effect on the check |
+|---|---|---|
+| pass | No findings | Passes |
+| concerns | Advisory findings only | Passes |
+| block | A blocking finding, or an item that needs the owner's ruling | Fails |
+| missing | The reviewer is on the roster but left no valid report | Fails |
+
+A verdict milder than its own findings is raised to match them. If one reviewer does not complete, the others still run.
+
+`plugins/harness/config/roster.json` lists the reviewers for each stage (intent, spec, plan, build). To change them for one project, add `.claude/harness/roster.json` there, with only the stages that differ. A listed stage replaces the default list, and it needs at least one reviewer. CI reads the file from the base branch, so a PR cannot drop its own reviewers. The change counts once it is merged.
+
+    {"intent": ["ethics-reviewer"]}
+
+`stage.py` saves each report as `REPORTS/<stage>/<persona>.json`, and CI keeps them in the run's `agent-reports-<attempt>` artifact. `summarize_reviews.py` then compares them with the roster. To see the same table in a terminal, download that artifact and run this from the project folder:
+
+    python3 <harness>/plugins/harness/automation/summarize_reviews.py intent <reports folder>
+
+On the PR there is one summary comment with a row per reviewer, and one comment per reviewer with the full report. Later runs edit these comments instead of adding new ones. A separate comment job posts them with the only PR-write token in the workflow. It runs no model and no PR code. The model job keeps a read-only token. @-mentions in report text are neutralised so they notify nobody.
 
 ## References
 
