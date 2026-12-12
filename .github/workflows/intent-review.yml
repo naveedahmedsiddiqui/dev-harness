@@ -32,6 +32,11 @@ on:
         default: main
     secrets:
       # Not required: a fork PR has no secrets, and identify skips it before any model runs.
+      # From `claude setup-token`. The reviewers sign in with it.
+      CLAUDE_CODE_OAUTH_TOKEN:
+        required: false
+      # No longer used. Still declared, because GitHub refuses to start a run whose caller
+      # passes an undeclared secret. Remove it once no project passes it.
       ANTHROPIC_API_KEY:
         required: false
 permissions: {contents: read}
@@ -156,7 +161,8 @@ jobs:
           npm install --global "@anthropic-ai/claude-code@$VERSION"
       - name: Independent agent review
         env:
-          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          # Do not set ANTHROPIC_API_KEY here as well: Claude Code would use it instead.
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           KIND: ${{ needs.identify.outputs.kind }}
           CHANGE: ${{ needs.identify.outputs.change }}
           DOC: ${{ needs.identify.outputs.doc }}
@@ -165,6 +171,10 @@ jobs:
           REPORTS: ${{ runner.temp }}/agent-reports
           HARNESS_CHECK_COMMAND: ${{ inputs.check-command }}
         run: |
+          if [[ -z "$CLAUDE_CODE_OAUTH_TOKEN" ]]; then
+            echo "::error::CLAUDE_CODE_OAUTH_TOKEN is empty. Save it as a repository secret, and pass it in the project's intent-review.yml."
+            exit 1
+          fi
           if [[ "$KIND" == gate ]]; then
             python3 ../harness/plugins/harness/automation/stage.py gate "$CHANGE"
           else
