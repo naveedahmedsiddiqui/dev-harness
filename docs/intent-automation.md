@@ -89,18 +89,20 @@ Comment on lines of a PR under **Files changed**, as you would for a colleague. 
 1. **Scan, no model.** `find_open_threads.py` lists the unresolved threads whose latest comment is from a person with write access and has no answer yet. If there are none, the run ends. Conversation comments are not read, because they cannot be resolved. Fork PRs, PRs that don't target main, and accounts in `ignored-authors` are skipped.
 2. **Decide.** The role that owns the file answers: designer for spec.md, planner for plan.md, principal-reviewer for intent.md and everything else. A thread it flags for ethics is decided by the ethics-reviewer. The rules are in the `harness:comment-answers` skill.
 3. **Fix.** A PR that adds a stage document can only have that document changed, by exact text replacement, and never its Owner or Status line. Any other PR can only have files under `build-paths` changed, by the implementer. For other files the role can only reply.
-4. **Publish.** A separate job with the GitHub App's token checks the changed files again, opens one fix PR into the original PR's branch, and replies in each thread. It runs no model and no PR code.
+4. **Publish.** A separate job with the GitHub App's token checks the changed files again, pushes one commit with the fixes to the PR's own branch, and replies in each thread. It runs no model and no PR code.
 
 | Reply | Meaning |
 |---|---|
-| Fix | The change is in the linked fix PR |
+| Fix | The change is in the linked commit on the PR |
 | Fix needed, not made | The role agrees, but the harness could not make the change; the reply says why |
 | Explain | An answer, with no change |
 | Push back | The role disagrees; you decide |
 
-The PR also gets one comment with a table of the latest run. The harness never resolves a thread and never merges. To continue a thread, reply in it and run again: only threads with a new comment are answered. Merge or close a fix PR before you ask for more fixes on the same PR, since a new run starts from the PR's branch and doesn't include unmerged fixes.
+The PR also gets one comment with a table of the latest run. The harness never resolves a thread and never merges. To continue a thread, reply in it and run again: only threads with a new comment are answered.
 
-The fix PR runs the checks the project starts for PRs to any branch. The full review runs on the original PR once the fix is merged into it. That merge is a push to the PR, so it dismisses an earlier approval if main is set up to do that.
+The fix commit is a push to the PR, so the PR's normal checks and review run again on it, and it dismisses an earlier approval if main is set up to do that. Read the commit before you approve. If you don't want a fix, say so in the thread and run again, or revert the commit. The App is the last to push, so your approval counts when main requires approval of the most recent push. A separate fix PR would not work there: merging it makes you the last to push, and with no other approver the PR stays blocked.
+
+The push is never forced. If someone pushes to the branch after the scan, the run posts nothing for that PR and asks to be run again.
 
 A run answers at most `max-threads` threads per PR, longest-waiting first, and each model call has the HARNESS_BUDGET_USD cap. A role that does not finish leaves its threads unanswered and fails the run; run it again to retry.
 

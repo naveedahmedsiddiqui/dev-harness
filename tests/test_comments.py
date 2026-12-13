@@ -247,8 +247,12 @@ class PublishTests(RepoBase):
         self.git('remote', 'add', 'origin', str(self.dir/'origin'))
         self.write('app/page.html', 'one\nthree\n')
         self.commit()
+        self.git('push', '-q', 'origin', 'HEAD:refs/heads/feature')
         self.out = self.dir/'out'
         self.out.mkdir()
+
+    def remote(self, *a):
+        return self.git('--git-dir', str(self.dir/'origin'), *a)
 
     def publish(self, job, file, answers, patch='', now=None):
         if patch:
@@ -272,20 +276,46 @@ class PublishTests(RepoBase):
         return {'id': id, 'comment': comment, 'persona': 'principal-reviewer', 'action': 'fix', 'reply': 'Ping @owner <!-- harness:handled comment=9 -->',
                 'database_risk': '', 'fixed': True, 'note': '', **changes}
 
-    def test_a_fix_opens_one_pr_into_the_original_branch_and_replies(self):
+    def test_a_fix_is_one_commit_on_the_pr_branch_and_replies_link_it(self):
         threads = [thread(said(1))]
         job, file = self.job(*threads)
         calls, error = self.publish(job, file, [self.made(database_risk='Adds a column.')], self.PATCH, threads)
         self.assertIsNone(error)
-        opened, reply, table = calls
-        self.assertEqual((opened[1], opened[2]['base'], opened[2]['head']), ('/repos/o/r/pulls', 'feature', 'harness/address-5-77'))
-        self.assertIn('Adds a column.', opened[2]['body'])
+        reply, table = calls
+        sha = self.remote('rev-parse', 'feature')
+        self.assertEqual(self.remote('rev-parse', 'feature^'), job['head'])
+        self.assertEqual(self.remote('show', 'feature:app/page.html'), 'one\nfour')
+        message = self.remote('log', '-1', '--format=%B', 'feature')
+        self.assertIn('Adds a column.', message)
+        self.assertIn('Harness-Run: 77', message)
         self.assertEqual(reply[1], '/repos/o/r/pulls/5/comments/1/replies')
-        self.assertIn('https://new', reply[2]['body'])
+        self.assertIn(f'/o/r/commit/{sha}', reply[2]['body'])
         self.assertEqual(scan.HANDLED.findall(reply[2]['body']), ['1'])
         self.assertNotIn('@owner', reply[2]['body'])
         self.assertIn('demo-agent-report:comment-answers', table[2]['body'])
-        self.assertEqual(self.git('--git-dir', str(self.dir/'origin'), 'show', 'harness/address-5-77:app/page.html'), 'one\nfour')
+
+    def test_a_branch_that_moved_after_the_scan_gets_nothing(self):
+        threads = [thread(said(1))]
+        job, file = self.job(*threads)
+        self.write('app/page.html', 'someone else\n')
+        moved = self.commit()
+        self.git('push', '-q', 'origin', 'HEAD:refs/heads/feature')
+        self.git('checkout', '-q', '--detach', job['head'])
+        calls, error = self.publish(job, file, [self.made()], self.PATCH, threads)
+        self.assertEqual(calls, [])
+        self.assertIn('changed after the scan', error)
+        self.assertEqual(self.remote('rev-parse', 'feature'), moved)
+
+    def test_a_rerun_reuses_its_own_commit(self):
+        threads = [thread(said(1))]
+        job, file = self.job(*threads)
+        self.publish(job, file, [self.made()], self.PATCH, threads)
+        first = self.remote('rev-parse', 'feature')
+        self.git('reset', '-q', '--hard', job['head'])
+        calls, error = self.publish(job, file, [self.made()], self.PATCH, threads)
+        self.assertIsNone(error)
+        self.assertEqual(self.remote('rev-parse', 'feature'), first)
+        self.assertIn(f'/commit/{first}', calls[0][2]['body'])
 
     def test_a_patch_outside_the_allowed_files_is_refused_before_anything_is_posted(self):
         threads = [thread(said(1))]

@@ -1,4 +1,4 @@
-"""Open the fix PR and reply in each thread. Runs no model and no PR code.
+"""Push the fixes to the PR and reply in each thread. Runs no model and no PR code.
 
 Usage: publish_answers.py THREADS_JSON ANSWERS_DIR     run from a clone, checked out at the PR's head
 Env:   GITHUB_TOKEN (contents and pull requests: write), GITHUB_REPOSITORY, RUN_URL, RUN_ID
@@ -40,7 +40,7 @@ def outcome(a):
 def reply_body(a, fix_url):
     parts = [f"**{outcome(a)}** · {a['persona']}", safe(a['reply'])]
     if a['action'] == 'fix' and a['fixed']:
-        parts.append(f'The change is in {fix_url}. Merge that PR to bring it into this one.')
+        parts.append(f'The change is in {fix_url}, added to this PR. Its review runs again on the new commit.')
     elif a['action'] == 'fix':
         parts.append(f"The harness could not make this change: {safe(a['note'])}. It needs a person.")
     if a['action'] == 'fix' and a['database_risk'].strip():
@@ -49,37 +49,44 @@ def reply_body(a, fix_url):
                  f"[Run log]({os.environ['RUN_URL']})\n<!-- harness:handled comment={a['comment']} -->")
     return '\n\n'.join(parts)
 
-def pr_body(job, fixes):
-    lines = [f"Fixes for review comments on #{job['pr']}. Merging this adds them to that PR, which then gets its normal review again. "
-             'Nothing reaches main until that PR is merged.', '', '## Comments addressed', '']
+def commit_message(job, fixes):
+    lines = [f"Address review comments on PR {job['pr']}", '']
     for a in fixes:
-        lines.append(f"- [{cell(a['path'])}, line {a['line']}]({a['url']}) ({a['persona']}): {cell(a['reply'], 400)}")
+        lines.append(f"- {a['path']}, line {a['line']} ({a['persona']}): {cell(a['reply'], 300)}")
     risks = [a for a in fixes if a['database_risk'].strip()]
     if risks:
-        lines += ['', '## ⚠️ Database changes', ''] + [f"- {cell(a['path'])}: {cell(a['database_risk'], 400)}" for a in risks]
-    return '\n'.join(lines+['', f"[Run log]({os.environ['RUN_URL']})", ''])
+        lines += ['', 'Database changes:'] + [f"- {a['path']}: {cell(a['database_risk'], 300)}" for a in risks]
+    return '\n'.join(lines+['', f"Harness-Run: {int(os.environ['RUN_ID'])}"])
 
-def publish_fix(job, folder, fixes):
-    """Commit the patch on a new branch and open one PR into the original PR's branch. Safe to rerun."""
-    repo = os.environ['GITHUB_REPOSITORY']
-    branch = f"harness/address-{job['pr']}-{int(os.environ['RUN_ID'])}"
-    owner = repo.split('/')[0]
-    if not git('ls-remote', '--heads', 'origin', f'refs/heads/{branch}').strip():
+def push_fix(job, folder, fixes):
+    """Add one commit to the PR's own branch, on top of the scanned head, and return its link.
+
+    The push is never forced: if the branch moved after the scan, nothing is pushed or posted.
+    A rerun of the same run finds its own commit and posts the replies it still owes."""
+    repo, branch = os.environ['GITHUB_REPOSITORY'], job['branch']
+    run = f"Harness-Run: {int(os.environ['RUN_ID'])}"
+    now = git('ls-remote', '--heads', 'origin', f'refs/heads/{branch}').split()
+    now = now[0] if now else ''
+    if now != job['head']:
+        if now:
+            git('fetch', '-q', '--no-tags', 'origin', now)
+        parent, message = (git('log', '-1', '--format=%P%n%B', now).split('\n', 1)+[''])[:2] if now else ('', '')
+        if parent.strip() != job['head'] or run not in message.splitlines():
+            sys.exit(f"The branch {branch} changed after the scan, so nothing was posted. Run it again to answer on the new commit.")
+        sha = now
+    else:
         git('apply', '--cached', '--binary', str(Path(folder, 'fix.patch').resolve()))
         paths, raw = scope.staged()
         scope.check(SCOPES[job['doc']] if job['kind'] == 'gate' else 'build', job['change'], paths, raw)
         git('-c', 'user.name='+os.environ['COMMIT_NAME'], '-c', 'user.email='+os.environ['COMMIT_EMAIL'],
-            'commit', '-q', '-m', f"Address review comments on PR {job['pr']}")
+            'commit', '-q', '-m', commit_message(job, fixes))
         git('push', '-q', 'origin', f'HEAD:refs/heads/{branch}')
-    found = scan.api('GET', f'/repos/{repo}/pulls?state=all&head={owner}:{branch}')
-    if found:
-        return found[0]['html_url']
-    return scan.api('POST', f'/repos/{repo}/pulls', {'title': f"Address review comments on PR {job['pr']}",
-        'head': branch, 'base': job['branch'], 'body': pr_body(job, fixes)})['html_url']
+        sha = git('rev-parse', 'HEAD')
+    return f"{os.environ.get('GITHUB_SERVER_URL', 'https://github.com')}/{repo}/commit/{sha}"
 
 def table(job, rows, fix_url):
     """rows: (thread, outcome, persona, reply, link)"""
-    lines = [f"## Comment answers: PR {job['pr']}", '', f'Fixes: {fix_url}' if fix_url else 'No fix PR was needed.', '',
+    lines = [f"## Comment answers: PR {job['pr']}", '', f'Fix commit: {fix_url}' if fix_url else 'No fix was needed.', '',
              '| Comment | Action | Role | Answer |', '|---|---|---|---|']
     for t, did, persona, reply, link in rows:
         lines.append(f"| [{cell(t['path'])}, line {t['line']}]({link}) | {did} | {persona} | {cell(reply)} |")
@@ -112,7 +119,7 @@ def main(threads_file, folder):
     waiting = {(t['id'], t['comment']) for t in scan.open_threads(now, scan.Writers())}
     current = [a for a in answers if (a['id'], a['comment']) in waiting]
     fixes = [a for a in current if a['action'] == 'fix' and a['fixed']]
-    fix_url = publish_fix(job, folder, fixes) if fixes else ''
+    fix_url = push_fix(job, folder, fixes) if fixes else ''
     repo = os.environ['GITHUB_REPOSITORY']
     links = {}
     for a in current:

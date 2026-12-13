@@ -7,7 +7,7 @@ Env:   GITHUB_TOKEN, GITHUB_REPOSITORY, GITHUB_OUTPUT, HARNESS_CHANGE_PREFIX
 
 A thread needs an answer when it is unresolved, its latest comment from a person is from
 someone with write access, and the harness has not answered that comment yet. Draft PRs count.
-PRs from forks and PRs that do not target main are skipped, so fix PRs are never scanned.
+PRs from forks and PRs that do not target main are skipped.
 
 Writes OUT_DIR/<pr>.json per PR with open threads, and rows=[...] to GITHUB_OUTPUT.
 """

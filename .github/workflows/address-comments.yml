@@ -1,7 +1,7 @@
 name: Answer review comments
 # Reusable: a project calls this from workflow_dispatch, on main. It answers the open line
 # comments on one PR, or on every open PR: fix, explain or push back, with a reply in each
-# thread. Fixes arrive as one new PR into the original PR's branch. It never resolves a
+# thread. Fixes arrive as one commit on the PR's own branch, never forced. It never resolves a
 # thread and never merges.
 # The calling workflow must set a concurrency group, so two runs cannot answer the same thread.
 on:
@@ -51,7 +51,7 @@ on:
         type: string
         required: true
       app-id:
-        description: 'GitHub App that replies and opens the fix PR'
+        description: 'GitHub App that replies and pushes the fixes'
         type: string
         required: true
       publisher-environment:
@@ -207,7 +207,7 @@ jobs:
           private-key: ${{ secrets.SDLC_APP_PRIVATE_KEY }}
           permission-contents: write
           permission-pull-requests: write
-      - name: Open the fix PR and reply in each thread
+      - name: Push the fixes and reply in each thread
         env:
           GH_TOKEN: ${{ steps.app.outputs.token }}
           GITHUB_TOKEN: ${{ steps.app.outputs.token }}
