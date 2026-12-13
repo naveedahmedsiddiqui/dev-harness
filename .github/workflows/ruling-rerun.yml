@@ -1,0 +1,55 @@
+name: Re-run the review after an owner ruling
+# Reusable: a project calls this from its own issue_comment workflow. When a person with
+# write access, other than the PR's author, posts or edits a PR comment that starts with
+# "Ruling:", the PR's latest review run is re-run on the same commit, so its reviewers read
+# the ruling and the required check and any approval stay on that commit.
+# Runs no model and no PR code. The caller must grant actions: write and pull-requests: read.
+on:
+  workflow_call:
+    inputs:
+      review-workflow:
+        description: "File name of the project's review workflow, e.g. intent-review.yml"
+        type: string
+        required: true
+      ignored-authors:
+        description: 'Space-separated logins whose comments never count; the same as for intent-review.yml'
+        type: string
+        default: ''
+      python-version:
+        type: string
+        default: '3.12'
+      harness-repository:
+        type: string
+        default: naveedahmedsiddiqui/dev-harness
+      harness-ref:
+        type: string
+        default: main
+permissions: {contents: read}
+jobs:
+  rerun:
+    # Cheap filter before any job starts; rulings.py checks the author and the text again.
+    # contains() ignores case, as rulings.py does.
+    if: github.event.issue.pull_request && github.event.comment.user.type == 'User' && contains(github.event.comment.body, 'ruling:')
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    permissions: {actions: write, pull-requests: read}
+    concurrency:
+      group: ruling-rerun-${{ github.event.issue.number }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ inputs.harness-repository }}
+          ref: ${{ inputs.harness-ref }}
+          path: harness
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with: {python-version: '${{ inputs.python-version }}'}
+      - name: Re-run the review when the comment is a ruling
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          HARNESS_IGNORED_AUTHORS: ${{ inputs.ignored-authors }}
+          PR_NUM: ${{ github.event.issue.number }}
+          COMMENT_ID: ${{ github.event.comment.id }}
+          WORKFLOW: ${{ inputs.review-workflow }}
+        run: python3 harness/plugins/harness/automation/rulings.py rerun "$PR_NUM" "$COMMENT_ID" "$WORKFLOW"

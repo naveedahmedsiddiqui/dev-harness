@@ -1,7 +1,7 @@
 """Run a named Claude profile in print mode; fail closed on incomplete responses."""
 import json, os, re, secrets, subprocess, sys, tempfile
 from pathlib import Path
-import product, summarize_reviews
+import product, rulings as owner_rulings, summarize_reviews
 
 # This plugin's folder. CI loads it with --plugin-dir, so the agents, skills and hook
 # come from the same harness checkout as this script.
@@ -176,13 +176,18 @@ def review(context, stage, document=None):
         sys.exit(stop)
     schema = summarize_reviews.model_schema()
     context += 'Report as the harness:review-report skill says. '
+    # Rulings the workflow saved from the PR's conversation; absent outside CI.
+    rulings = owner_rulings.load(Path(os.environ.get('EVIDENCE', '.stage-evidence'))/'rulings.json')
+    if rulings:
+        context += '\n\n' + owner_rulings.prompt_text(rulings) + '\n'
+    known = {r['url'] for r in rulings}
     reports = {}
     for role, options in reviewers:
         reports[role] = None
         LAST_RESULT.clear()
         try:
             prompt = context + ('\n' + extra[role] if role in extra else '')
-            report = summarize_reviews.check_report(ask(role, prompt, schema, options=options), role, stage)
+            report = summarize_reviews.check_report(ask(role, prompt, schema, options=options), role, stage, known)
         except (SystemExit, Exception) as e:
             why = failure_reason(e)
             log_untrusted(f'{role}: no report', why)

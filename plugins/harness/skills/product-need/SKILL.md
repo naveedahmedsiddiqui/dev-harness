@@ -19,3 +19,5 @@ Blocking: a product intent that names no evidence of need or no comparison with 
 Walk the feature as the user: how they arrive, what they enter, what they see back, what happens on errors, delays, empty or partial data, and how they leave or continue. Cover the whole flow and its inputs and outputs, not only the screen.
 
 Blocking: a missing or contradictory step in the user's flow, an input with no stated validation or error outcome, or an output the user cannot act on. Advisory: smoother flows or clearer wording.
+
+When a finding questions whether to build, adopt, extend or buy, say in `proposed` which you would choose and why.
