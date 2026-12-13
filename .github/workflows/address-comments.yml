@@ -1,0 +1,229 @@
+name: Answer review comments
+# Reusable: a project calls this from workflow_dispatch, on main. It answers the open line
+# comments on one PR, or on every open PR: fix, explain or push back, with a reply in each
+# thread. Fixes arrive as one commit on the PR's own branch, never forced. It never resolves a
+# thread and never merges.
+# The calling workflow must set a concurrency group, so two runs cannot answer the same thread.
+on:
+  workflow_call:
+    inputs:
+      pr:
+        description: 'PR number; empty for every open PR'
+        type: string
+        default: ''
+      change-prefix:
+        description: 'Change-ID prefix, e.g. CT for CT-002-some-change'
+        type: string
+        required: true
+      build-paths:
+        description: 'Space-separated folders a fix may change, each ending in /'
+        type: string
+        required: true
+      build-excluded-suffixes:
+        description: 'Space-separated file-name endings a fix may not change'
+        type: string
+        default: ''
+      build-instructions:
+        description: 'The same scope in words, for the implementer'
+        type: string
+        required: true
+      comment-marker:
+        description: 'Hidden marker for PR comments; the same as for intent-review.yml'
+        type: string
+        required: true
+      ignored-authors:
+        description: 'Space-separated logins whose comments are never answered, e.g. a bot account'
+        type: string
+        default: ''
+      max-threads:
+        description: 'Most threads to answer per PR in one run'
+        type: number
+        default: 10
+      commit-name:
+        description: 'Author name for fix commits'
+        type: string
+        required: true
+      commit-email:
+        type: string
+        default: sdlc@example.invalid
+      claude-code-version:
+        description: 'Claude Code release to install, e.g. 2.1.332'
+        type: string
+        required: true
+      app-id:
+        description: 'GitHub App that replies and pushes the fixes'
+        type: string
+        required: true
+      publisher-environment:
+        description: 'Environment holding SDLC_APP_PRIVATE_KEY'
+        type: string
+        default: sdlc-publisher
+      harness-repository:
+        type: string
+        default: naveedahmedsiddiqui/dev-harness
+      harness-ref:
+        type: string
+        default: main
+    secrets:
+      # From `claude setup-token`. The answering roles sign in with it.
+      CLAUDE_CODE_OAUTH_TOKEN:
+        required: true
+      # Normally an environment secret of publisher-environment, which the publish job reads.
+      SDLC_APP_PRIVATE_KEY:
+        required: false
+permissions: {contents: read}
+jobs:
+  # Cheap: no model. Ends the run here when nothing needs an answer.
+  scan:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions: {contents: read, pull-requests: read}
+    outputs:
+      rows: ${{ steps.scan.outputs.rows }}
+    defaults:
+      run: {working-directory: project}
+    steps:
+      - uses: actions/checkout@v4
+        with: {path: project, fetch-depth: 0, persist-credentials: false}
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ inputs.harness-repository }}
+          ref: ${{ inputs.harness-ref }}
+          path: harness
+          persist-credentials: false
+      - id: scan
+        name: Find comment threads that need an answer
+        env:
+          PR: ${{ inputs.pr }}
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_TOKEN: ${{ github.token }}
+          HARNESS_CHANGE_PREFIX: ${{ inputs.change-prefix }}
+          HARNESS_IGNORED_AUTHORS: ${{ inputs.ignored-authors }}
+          HARNESS_MAX_THREADS: ${{ inputs.max-threads }}
+        run: |
+          gh auth setup-git
+          python3 ../harness/plugins/harness/automation/find_open_threads.py "$PR" "$RUNNER_TEMP/threads"
+      - uses: actions/upload-artifact@v4
+        if: steps.scan.outputs.rows != '[]'
+        with:
+          name: comment-threads
+          path: ${{ runner.temp }}/threads
+          overwrite: true
+          retention-days: 7
+
+  # Runs the model. Its GitHub token is read-only, and it posts and pushes nothing.
+  answer:
+    needs: scan
+    if: needs.scan.outputs.rows != '[]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        include: ${{ fromJSON(needs.scan.outputs.rows) }}
+    defaults:
+      run: {working-directory: project}
+    steps:
+      - uses: actions/checkout@v4
+        with: {path: project, fetch-depth: 0, persist-credentials: false}
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ inputs.harness-repository }}
+          ref: ${{ inputs.harness-ref }}
+          path: harness
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with: {name: comment-threads, path: '${{ runner.temp }}/threads'}
+      - name: Check out the PR head that was scanned
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ matrix.pr }}
+          HEAD_SHA: ${{ matrix.head }}
+        run: |
+          gh auth setup-git
+          git fetch --no-tags origin "refs/pull/$PR/head"
+          git checkout --detach "$HEAD_SHA"
+      - uses: actions/setup-node@v4
+        with: {node-version: '22'}
+      - name: Install the selected Claude Code release
+        env: {VERSION: '${{ inputs.claude-code-version }}'}
+        run: |
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          npm install --global "@anthropic-ai/claude-code@$VERSION"
+      - name: Decide the answers and prepare the fixes
+        env:
+          # Do not set ANTHROPIC_API_KEY here as well: Claude Code would use it instead.
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          PR: ${{ matrix.pr }}
+          TRUSTED_REF: ${{ github.sha }}
+          HARNESS_BUILD_PATHS: ${{ inputs.build-paths }}
+          HARNESS_BUILD_EXCLUDED_SUFFIXES: ${{ inputs.build-excluded-suffixes }}
+          HARNESS_BUILD_INSTRUCTIONS: ${{ inputs.build-instructions }}
+        run: |
+          if [[ -z "$CLAUDE_CODE_OAUTH_TOKEN" ]]; then
+            echo "::error::CLAUDE_CODE_OAUTH_TOKEN is empty. Save it as a repository secret, and use secrets: inherit in the project's address-comments.yml."
+            exit 1
+          fi
+          python3 ../harness/plugins/harness/automation/address.py "$RUNNER_TEMP/threads/$PR.json" "$RUNNER_TEMP/answers"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: comment-answers-${{ matrix.pr }}
+          path: ${{ runner.temp }}/answers
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 7
+
+  # The only job that can write. It runs no model and no PR code.
+  publish:
+    needs: [scan, answer]
+    if: ${{ !cancelled() && needs.scan.result == 'success' && needs.scan.outputs.rows != '[]' }}
+    environment: ${{ inputs.publisher-environment }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        include: ${{ fromJSON(needs.scan.outputs.rows) }}
+    defaults:
+      run: {working-directory: project}
+    steps:
+      - uses: actions/checkout@v4
+        with: {path: project, fetch-depth: 0, persist-credentials: false}
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ inputs.harness-repository }}
+          ref: ${{ inputs.harness-ref }}
+          path: harness
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with: {name: comment-threads, path: '${{ runner.temp }}/threads'}
+      - uses: actions/download-artifact@v4
+        with: {name: 'comment-answers-${{ matrix.pr }}', path: '${{ runner.temp }}/answers'}
+      - uses: actions/create-github-app-token@v2
+        id: app
+        with:
+          app-id: ${{ inputs.app-id }}
+          private-key: ${{ secrets.SDLC_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+      - name: Push the fixes and reply in each thread
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          GITHUB_TOKEN: ${{ steps.app.outputs.token }}
+          PR: ${{ matrix.pr }}
+          HEAD_SHA: ${{ matrix.head }}
+          RUN_ID: ${{ github.run_id }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          HARNESS_CHANGE_PREFIX: ${{ inputs.change-prefix }}
+          HARNESS_IGNORED_AUTHORS: ${{ inputs.ignored-authors }}
+          HARNESS_COMMENT_MARKER: ${{ inputs.comment-marker }}
+          HARNESS_BUILD_PATHS: ${{ inputs.build-paths }}
+          HARNESS_BUILD_EXCLUDED_SUFFIXES: ${{ inputs.build-excluded-suffixes }}
+          COMMIT_NAME: ${{ inputs.commit-name }}
+          COMMIT_EMAIL: ${{ inputs.commit-email }}
+        run: |
+          gh auth setup-git
+          git fetch --no-tags origin "refs/pull/$PR/head"
+          git checkout --detach "$HEAD_SHA"
+          python3 ../harness/plugins/harness/automation/publish_answers.py "$RUNNER_TEMP/threads/$PR.json" "$RUNNER_TEMP/answers"

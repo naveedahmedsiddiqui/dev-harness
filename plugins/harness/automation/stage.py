@@ -17,8 +17,8 @@ def find_agent(role):
         sys.exit('No agent definition for '+role)
     return role, project
 
-def skills_text(role):
-    """Return the full text of every skill the agent lists; exit if any is missing.
+def skills_text(role, extra=()):
+    """Return the full text of every skill the agent lists, plus extra; exit if any is missing.
 
     claude --agent does not preload the skills: list (only spawned subagents get it), and
     the plugin's files are outside the project the agent can search. So pass the text here.
@@ -28,13 +28,13 @@ def skills_text(role):
     _, path = find_agent(role)
     parts = path.read_text(encoding='utf-8').split('---', 2)
     line = re.search(r'^skills:(.*)$', parts[1], re.M) if len(parts) == 3 else None
-    if not line:
+    if not line and not extra:
         return ''
-    listed = re.fullmatch(r'\s*\[(.*)\]\s*', line.group(1))
+    listed = re.fullmatch(r'\s*\[(.*)\]\s*', line.group(1) if line else '[]')
     if not listed:
         sys.exit(f'Write the skills of {role} on one line as [a, b].')
     texts = []
-    for name in (n.strip() for n in listed.group(1).split(',') if n.strip()):
+    for name in [n.strip() for n in listed.group(1).split(',') if n.strip()] + list(extra):
         m = re.fullmatch(r'(harness:)?([a-z0-9]+(?:-[a-z0-9]+)*)', name)
         if not m:
             sys.exit(f'Invalid skill name for {role}: {name}')
@@ -45,7 +45,7 @@ def skills_text(role):
         texts.append(f'<skill name="{name}">\n{file.read_text(encoding="utf-8").strip()}\n</skill>')
     return 'The full text of your skills follows. Apply them.\n\n' + '\n\n'.join(texts) if texts else ''
 
-def ask(role, prompt, schema=None):
+def ask(role, prompt, schema=None, extra_skills=()):
     tools = 'Read,Glob,Grep' + (',Edit,Write' if role=='implementer' else '')
     cmd = ['claude','-p','--agent',find_agent(role)[0],'--tools',tools,'--allowedTools',tools,
            '--permission-mode','dontAsk','--strict-mcp-config','--mcp-config','{"mcpServers":{}}',
@@ -53,7 +53,7 @@ def ask(role, prompt, schema=None):
     cmd += ['--plugin-dir', str(PLUGIN_DIR)]
     if schema:
         cmd += ['--json-schema', json.dumps(schema)]
-    skills = skills_text(role)
+    skills = skills_text(role, extra_skills)
     with tempfile.TemporaryDirectory() as d:
         if skills:
             file = Path(d)/'skills.md'
