@@ -1,4 +1,4 @@
-﻿"""Owner rulings: PR conversation comments that start with "Ruling:". Runs no model.
+"""Owner rulings: PR conversation comments that start with "Ruling:". Runs no model.
 
 Usage: rulings.py collect PR OUT_FILE     save the PR's rulings as JSON for the reviewers
        rulings.py rerun PR COMMENT_ID WORKFLOW_FILE

@@ -3,7 +3,8 @@ name: Re-run the review after an owner ruling
 # write access, other than the PR's author, posts or edits a PR comment that starts with
 # "Ruling:", the PR's latest review run is re-run on the same commit, so its reviewers read
 # the ruling and the required check and any approval stay on that commit.
-# Runs no model and no PR code. The caller must grant actions: write and pull-requests: read.
+# Runs no model and no PR code. The caller job must grant contents: read, actions: write and
+# pull-requests: read; with less, GitHub refuses to start the run.
 on:
   workflow_call:
     inputs:
