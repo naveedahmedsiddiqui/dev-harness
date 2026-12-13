@@ -60,6 +60,24 @@ PR verification uses the GitHub merge result for tests, the project's base-branc
 
 Stage-document PRs get the same treatment. classify.py gives a same-repo PR the build review when it comes from a generated build branch. A same-repo PR that adds exactly one intent, spec or plan document gets the gate review. The gate reviews the PR's copy of that document against the upstream records already on main. Adding documents for two stages or changes in one PR fails assess. So does a PR that cannot be classified. A PR from a fork is never reviewed by a model. If a persona fails a document, fix the document in the same PR, or record the owner's ruling on the specific item in it. Either push reruns the check. The personas accept a recorded ruling only for the item it names.
 
+## The product intent
+
+A project's first intent covers the whole product. Save it as `intent/<PREFIX>-000-<name>/product.md`, from `plugins/harness/templates/product.md`. There is one per project, and every other review needs it on main first: without it, no reviewer runs and the check fails with "No product intent".
+
+It must have `Owner`, `Status`, `Category` and `Sector` lines and the sections Use cases, Users, Need, Existing solutions and Technology choices. `Category` is one of the names in `plugins/harness/config/categories.json`; a project may add or replace categories in `.claude/harness/categories.json` with the same shape. `Sector` is the exact sector, in words.
+
+Its PR gets the `product` review, from the same ethics and principal reviewers. It doesn't start spec or plan generation.
+
+| Question | Product intent | Later intents, specs, plans, code |
+|---|---|---|
+| Ethics: prohibited items | Every check listed for the category | Only the checks listed for the category, on what the change newly makes possible |
+| Ethics: software ethics | Always | Always |
+| Ethics: checks not listed for the category | Skipped; a document that needs one has the wrong category, which blocks | Skipped; a change that needs one moves the product outside its category, which blocks until the product intent is updated |
+| Need for new software, existing solutions | Yes | No: the reviewer cites the product intent |
+| Technology choices | Yes | Only on a spec for an architecture-level change: a new database, framework, language, service or platform |
+
+The Category line, like Owner and Status, can't be changed by an answered review comment, only by a person.
+
 ## Who reviewed what
 
 Every reviewer returns the same report: what it reviewed, a verdict, its findings, and a reason when it has none. The shape is in `plugins/harness/config/review-report.schema.json`, and the `harness:review-report` skill explains it.
@@ -73,11 +91,15 @@ Every reviewer returns the same report: what it reviewed, a verdict, its finding
 
 A verdict milder than its own findings is raised to match them. If one reviewer does not complete, the others still run.
 
-`plugins/harness/config/roster.json` lists the reviewers for each stage (intent, spec, plan, build). To change them for one project, add `.claude/harness/roster.json` there, with only the stages that differ. A listed stage replaces the default list, and it needs at least one reviewer. CI reads the file from the base branch, so a PR cannot drop its own reviewers. The change counts once it is merged.
+`plugins/harness/config/roster.json` lists the reviewers for each stage (product, intent, spec, plan, build). To change them for one project, add `.claude/harness/roster.json` there, with only the stages that differ. A listed stage replaces the default list, and it needs at least one reviewer. CI reads the file from the base branch, so a PR cannot drop its own reviewers. The change counts once it is merged.
 
     {"intent": ["ethics-reviewer"]}
 
-`stage.py` saves each report as `REPORTS/<stage>/<persona>.json`, and CI keeps them in the run's `agent-reports-<attempt>` artifact. `summarize_reviews.py` then compares them with the roster. To see the same table in a terminal, download that artifact and run this from the project folder:
+An entry can also be an object that sets the reviewer's model, effort and budget, which Claude Code takes as `--model`, `--effort` (low, medium, high, xhigh or max) and `--max-budget-usd`. Unset values keep Claude Code's defaults and `HARNESS_BUDGET_USD`. Use a smaller model or lower effort for narrow, mechanical checks, and keep the default for judgement-heavy ones.
+
+    {"build": [{"role": "verifier", "model": "sonnet", "effort": "medium"}, "reviewer", "ethics-reviewer", "principal-reviewer"]}
+
+`stage.py` saves each report as `REPORTS/<stage>/<persona>.json`, with the reviewer's run figures (time, turns, tokens and Claude Code's cost estimate) in `<persona>.usage.json`; the summary shows them in its Run column, and on a plan token the cost is an estimate, not a charge. With no product intent, `_harness.json` says why no reviewer ran. CI keeps them all in the run's `agent-reports-<attempt>` artifact. `summarize_reviews.py` then compares them with the roster. To see the same table in a terminal, download that artifact and run this from the project folder:
 
     python3 <harness>/plugins/harness/automation/summarize_reviews.py intent <reports folder>
 

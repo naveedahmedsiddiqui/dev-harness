@@ -16,9 +16,9 @@ import scope
 from stage import ask, failure_reason, log_untrusted
 
 ACTIONS = ('fix', 'explain', 'push_back')
-DOCUMENT = re.compile(r'intent/[^/]+/(intent|spec|plan)\.md')
-OWNERS = {'intent': 'principal-reviewer', 'spec': 'designer', 'plan': 'planner'}
-SCOPES = {'intent': 'intent', 'spec': 'design', 'plan': 'plan'}  # the stage name scope.py uses
+DOCUMENT = re.compile(r'intent/[^/]+/(product|intent|spec|plan)\.md')
+OWNERS = {'product': 'principal-reviewer', 'intent': 'principal-reviewer', 'spec': 'designer', 'plan': 'planner'}
+SCOPES = {'product': 'product', 'intent': 'intent', 'spec': 'design', 'plan': 'plan'}  # the stage name scope.py uses
 TRUSTED_PATHS = ('.claude', 'CLAUDE.md', 'REVIEW.md', '.mcp.json')
 RULES = ('harness:comment-answers',)
 
@@ -118,9 +118,9 @@ def edit_document(path, edits):
         if text.count(e['old_text']) != 1:
             return 'the text to replace was not found exactly once in the document'
         text = text.replace(e['old_text'], e['new_text'])
-    fixed = lambda t: re.findall(r'^\W*(?:owner|status)\b.*:.*$', t, re.M | re.I)
+    fixed = lambda t: re.findall(r'^\W*(?:owner|status|category)\b.*:.*$', t, re.M | re.I)
     if fixed(before) != fixed(text):
-        return 'the edit would change the document\'s Owner or Status line, which only a person may do'
+        return "the edit would change the document's Owner or Status line, or a product intent's Category line, which only a person may do"
     if text == before:
         return 'the edit changes nothing'
     with file.open('w', encoding='utf-8', newline='') as f:

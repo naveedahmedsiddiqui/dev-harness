@@ -15,6 +15,32 @@ def report(verdict='pass', findings=(), reason='Checked all five categories; non
     return {'reviewed': 'The intent.', 'verdict': verdict, 'findings': list(findings),
             'no_findings_reason': '' if findings else reason, 'notes': '', **changes}
 
+PRODUCT = '''# CT-000: ClaimTrack
+Owner: @owner
+Status: approved
+Category: {category}
+Sector: Property and casualty insurance, claim status
+
+## Use cases
+- A customer checks a claim's status.
+
+## Users
+Customers.
+
+## Need
+Fewer support calls.
+
+## Existing solutions
+Insurer portals lack it.
+
+## Technology choices
+Web, Python standard library.
+'''
+
+def write_product(category='Insurance', folder='intent/CT-000-claimtrack'):
+    Path(folder).mkdir(parents=True, exist_ok=True)
+    Path(folder, 'product.md').write_text(PRODUCT.format(category=category), encoding='utf-8')
+
 class Base(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
@@ -129,20 +155,22 @@ class SummaryTests(Base):
         self.save('intent', 'ethics-reviewer', report('concerns', [finding(title='a | b\n| c | <!-- [x](y) @someone \\| d')]))
         self.save('intent', 'principal-reviewer', report())
         row = self.rows(sr.summary_markdown('intent', sr.load_reports('intent', 'out')))[0]
-        self.assertEqual(len(re.findall(r'(?<!\\)(?:\\\\)*\|', row)), 5)
+        self.assertEqual(len(re.findall(r'(?<!\\)(?:\\\\)*\|', row)), 6)
         self.assertNotIn('<!--', row)
         self.assertNotIn('@someone', row)
 
 class StageReviewTests(Base):
-    def review(self, replies, stage_name='intent'):
+    def review(self, replies, stage_name='intent', product=True, document=None):
         seen = []
-        def ask(role, prompt, schema):
+        if product:
+            write_product()
+        def ask(role, prompt, schema, options=None):
             seen.append((role, prompt))
             if isinstance(replies[role], BaseException):
                 raise replies[role]
             return replies[role]
-        with mock.patch.object(stage, 'ask', ask):
-            failure, printed = self.run_quiet(stage.review, 'Context. ', stage_name)
+        with mock.patch.object(stage, 'ask', ask), mock.patch.dict(os.environ, {'HARNESS_CHANGE_PREFIX': 'CT'}):
+            failure, printed = self.run_quiet(stage.review, 'Context. ', stage_name, document)
         return failure, printed, seen
 
     def test_saves_one_report_each_and_passes_earlier_ones_on(self):

@@ -1,4 +1,5 @@
 {
+  "product": ["ethics-reviewer", "principal-reviewer"],
   "intent": ["ethics-reviewer", "principal-reviewer"],
   "spec": ["ethics-reviewer", "principal-reviewer"],
   "plan": ["ethics-reviewer", "principal-reviewer"],

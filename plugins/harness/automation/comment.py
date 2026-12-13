@@ -57,6 +57,7 @@ def main(stage, folder):
         print('The PR has a newer commit. Its own run posts the comments.')
         return
     reports = summarize_reviews.load_reports(stage, folder)
+    note = summarize_reviews.load_note(stage, folder)
     result = os.environ.get('CHECK_RESULT', '')
     current = existing_comments(repo, pr)
 
@@ -71,7 +72,7 @@ def main(stage, folder):
         return done['html_url']
 
     # The summary goes first, so it is above the reports. Its links are added at the end.
-    post('summary', summarize_reviews.summary_markdown(stage, reports, result))
+    post('summary', summarize_reviews.summary_markdown(stage, reports, result, note=note))
     links = {role: post(role, summarize_reviews.report_markdown(r)) for role, r in reports.items() if r}
     for role, r in reports.items():
         if r is None and role in current:
@@ -79,7 +80,7 @@ def main(stage, folder):
             links[role] = post(role, f'## {role} — missing\n\nNo valid report for this commit. The run log says why. '
                                      "An earlier report is in this comment's edit history.")
     if links:
-        post('summary', summarize_reviews.summary_markdown(stage, reports, result, links))
+        post('summary', summarize_reviews.summary_markdown(stage, reports, result, links, note))
 
 if __name__ == '__main__':
     main(*sys.argv[1:])

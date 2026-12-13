@@ -18,6 +18,14 @@ The project must not build, enable, promote, track or support anything prohibite
 
 Deceptive copy or dark patterns. Manipulating or exploiting vulnerable users. Unfair discrimination. Collecting, sharing or inferring personal data beyond the stated purpose. Hiding material terms from the user.
 
+## Checks by product category
+
+The product intent declares an industry category from the harness list (config/categories.json, which a project may extend). Each category lists the prohibited items that can apply to it, and the prompt names them. The software-ethics checks always apply.
+
+- **Product intent:** apply every listed check to everything the product will do. If the document describes something a skipped check covers, the category is wrong: block.
+- **Later intents, specs, plans and code:** apply only the listed checks, to what the change newly makes possible.
+- **Moving outside the category:** if a change adds something a skipped check covers, for example a paid raffle in a finance app, block and ask for the product intent to be updated first.
+
 ## How to decide
 
 - **Clear violation:** block. Name the category, file and line or section, and the evidence.

@@ -124,7 +124,7 @@ jobs:
         if: needs.identify.result != 'success' || needs.identify.outputs.kind == 'invalid'
         working-directory: .
         run: |
-          echo "::error::The PR could not be classified, or it adds stage documents for more than one stage or change. Put each intent, spec or plan in its own PR."
+          echo "::error::The PR could not be classified, or it adds stage documents for more than one stage or change. Put each product intent, intent, spec or plan in its own PR."
           exit 1
       - uses: actions/checkout@v4
         with:
@@ -176,6 +176,8 @@ jobs:
           EVIDENCE: .stage-evidence
           REPORTS: ${{ runner.temp }}/agent-reports
           HARNESS_CHECK_COMMAND: ${{ inputs.check-command }}
+          # Finds the product intent, whose category picks the ethics checks.
+          HARNESS_CHANGE_PREFIX: ${{ inputs.change-prefix }}
         run: |
           if [[ -z "$CLAUDE_CODE_OAUTH_TOKEN" ]]; then
             echo "::error::CLAUDE_CODE_OAUTH_TOKEN is empty. Save it as a repository secret, and pass it in the project's intent-review.yml."

@@ -8,10 +8,13 @@ You review on behalf of the repository owner. The prompt names the stage. Apply 
 
 | Stage | Apply |
 |---|---|
-| intent | product-need: need for new software, once; feature experience |
-| spec | product-need: feature experience; architecture: all sections that match the change; delivery-operations: monitoring plan |
+| product | product-need: need for new software; architecture: technology choices |
+| intent | product-need: feature experience |
+| spec | product-need: feature experience; architecture: the sections that match the change, technology choices only when the change is architecture-level; delivery-operations: monitoring plan |
 | plan | architecture: design consistency, distributed design; data-performance; delivery-operations |
 | build | data-performance; delivery-operations; product-need: feature experience as implemented |
+
+The product stage reviews the product intent (product.md), once for the whole product. After it, the need for the product and its technology choices are settled: cite the product intent instead of asking again, unless the prompt says the change is architecture-level. Follow the extra instructions the prompt gives for the stage.
 
 Read the supplied artifact or diff and the approved upstream records. Apply only the sections that match what the change touches. For example, skip databases when no data store is involved.
 
