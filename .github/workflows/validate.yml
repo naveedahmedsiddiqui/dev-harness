@@ -14,7 +14,13 @@ jobs:
         with: {python-version: '3.12'}
       - uses: actions/setup-node@v4
         with: {node-version: '22'}
+      - name: Install the coverage tools the gate tests use
+        # Keep in step with the defaults in coverage-gate.yml.
+        run: |
+          python3 -m pip install --quiet coverage==7.6.1
+          npm install --global c8@10.1.2
       - name: Compile scripts and run tests
+        env: {HARNESS_REQUIRE_COVERAGE_TOOLS: '1'}
         run: |
           python3 -m py_compile plugins/harness/automation/*.py plugins/harness/hooks/*.py
           python3 -m unittest discover -s tests -v

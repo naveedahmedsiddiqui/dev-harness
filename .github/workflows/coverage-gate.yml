@@ -1,0 +1,80 @@
+name: Coverage gate
+# Reusable: a project calls this as a job in its release workflow, and its production job
+# needs it. It runs the service instrumented on the runner, runs the project's integration
+# tests against it, and fails when line or branch coverage is below the project's minimums.
+# Settings: .claude/harness/coverage.json in the project (see docs/intent-automation.md).
+# It needs no secrets and gets a read-only token.
+on:
+  workflow_call:
+    inputs:
+      settings:
+        description: 'Path of the coverage settings in the project'
+        type: string
+        default: .claude/harness/coverage.json
+      python-version:
+        type: string
+        default: '3.12'
+      node-version:
+        type: string
+        default: '22'
+      coverage-version:
+        description: 'coverage.py release, for Python projects'
+        type: string
+        default: 7.6.1
+      c8-version:
+        description: 'c8 release, for Node projects'
+        type: string
+        default: 10.1.2
+      harness-repository:
+        type: string
+        default: naveedahmedsiddiqui/dev-harness
+      harness-ref:
+        type: string
+        default: main
+permissions: {contents: read}
+jobs:
+  coverage:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run: {working-directory: project}
+    steps:
+      - uses: actions/checkout@v4
+        with: {path: project, persist-credentials: false}
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ inputs.harness-repository }}
+          ref: ${{ inputs.harness-ref }}
+          path: harness
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with: {python-version: '${{ inputs.python-version }}'}
+      - id: settings
+        name: Read the language
+        env: {SETTINGS: '${{ inputs.settings }}'}
+        run: |
+          language=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("language",""))' "$SETTINGS" || true)
+          echo "language=$language" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-node@v4
+        if: steps.settings.outputs.language == 'node'
+        with: {node-version: '${{ inputs.node-version }}'}
+      - name: Install the coverage tool
+        env:
+          LANGUAGE: ${{ steps.settings.outputs.language }}
+          COVERAGE_VERSION: ${{ inputs.coverage-version }}
+          C8_VERSION: ${{ inputs.c8-version }}
+        run: |
+          [[ "$COVERAGE_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && "$C8_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          if [[ "$LANGUAGE" == python ]]; then python3 -m pip install --quiet "coverage==$COVERAGE_VERSION"; fi
+          if [[ "$LANGUAGE" == node ]]; then npm install --global "c8@$C8_VERSION"; fi
+      - name: Run the service instrumented and check coverage
+        env: {SETTINGS: '${{ inputs.settings }}'}
+        run: python3 ../harness/plugins/harness/automation/coverage_gate.py "$SETTINGS" "$RUNNER_TEMP/coverage"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: coverage-report
+          path: ${{ runner.temp }}/coverage
+          include-hidden-files: true
+          if-no-files-found: ignore
+          retention-days: 14
