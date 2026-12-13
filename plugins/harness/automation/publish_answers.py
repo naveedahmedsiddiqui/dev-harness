@@ -81,7 +81,7 @@ def push_fix(job, folder, fixes):
         git('-c', 'user.name='+os.environ['COMMIT_NAME'], '-c', 'user.email='+os.environ['COMMIT_EMAIL'],
             'commit', '-q', '-m', commit_message(job, fixes))
         git('push', '-q', 'origin', f'HEAD:refs/heads/{branch}')
-        sha = git('rev-parse', 'HEAD')
+        sha = git('rev-parse', 'HEAD').strip()
     return f"{os.environ.get('GITHUB_SERVER_URL', 'https://github.com')}/{repo}/commit/{sha}"
 
 def table(job, rows, fix_url):

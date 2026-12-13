@@ -289,7 +289,7 @@ class PublishTests(RepoBase):
         self.assertIn('Adds a column.', message)
         self.assertIn('Harness-Run: 77', message)
         self.assertEqual(reply[1], '/repos/o/r/pulls/5/comments/1/replies')
-        self.assertIn(f'/o/r/commit/{sha}', reply[2]['body'])
+        self.assertIn(f'/o/r/commit/{sha}, added to this PR.', reply[2]['body'])
         self.assertEqual(scan.HANDLED.findall(reply[2]['body']), ['1'])
         self.assertNotIn('@owner', reply[2]['body'])
         self.assertIn('demo-agent-report:comment-answers', table[2]['body'])
