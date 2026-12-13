@@ -128,6 +128,29 @@ class Reports(Base):
         self.assertIn('check passes', summary)
         self.assertIn(f'- principal-reviewer: Hosting has no alternatives, cleared by [this ruling]({URL})', summary)
 
+class RulingRecord(Base):
+    def test_every_ruling_read_is_listed_even_when_no_finding_cites_it(self):
+        self.save('product', 'ethics-reviewer', report())
+        self.save('product', 'principal-reviewer', report())
+        Path('out/product/_rulings.json').write_text(json.dumps([{'url': URL, 'author': 'owner'}]), encoding='utf-8')
+        failure, _ = self.run_quiet(sr.main, 'product', 'out')
+        self.assertIsNone(failure)
+        text = self.summary.read_text(encoding='utf-8')
+        self.assertIn(f'- [Ruling by owner]({URL}): no finding cites it.', text)
+
+    def test_a_cited_ruling_names_what_it_clears(self):
+        reports = {'principal-reviewer': sr.check_report(report('concerns', [finding(title='Hosting has no alternatives', ruling=URL)]), 'principal-reviewer', 'product')}
+        text = sr.summary_markdown('product', reports, rulings=[{'url': URL, 'author': 'owner'}])
+        self.assertIn(f'- [Ruling by owner]({URL}): clears principal-reviewer: Hosting has no alternatives', text)
+        self.assertNotIn('Owner rulings applied', text)
+
+    def test_bad_saved_rulings_are_ignored(self):
+        Path('out/product').mkdir(parents=True)
+        for value in ('{', '{}', json.dumps([{'url': 'javascript:x', 'author': 'a'}, {'url': URL}])):
+            with self.subTest(value=value):
+                Path('out/product/_rulings.json').write_text(value, encoding='utf-8')
+                self.assertEqual(sr.load_rulings('product', 'out'), [])
+
 class StageReview(Base):
     def test_reviewers_get_the_rulings_and_may_cite_only_those(self):
         Path('ev').mkdir()
@@ -145,6 +168,7 @@ class StageReview(Base):
         self.assertIn(f'<ruling url="{URL}" author="owner">', seen[0])
         self.assertIn('Keep Cloud Run', seen[1])
         self.assertIn('No report from principal-reviewer', failure)
+        self.assertEqual(json.loads(Path('out/intent/_rulings.json').read_text(encoding='utf-8')), [{'url': URL, 'author': 'owner'}])
 
 if __name__ == '__main__':
     unittest.main()

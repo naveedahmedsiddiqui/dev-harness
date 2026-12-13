@@ -147,6 +147,17 @@ def usage_cell(usage):
     minutes, seconds = divmod(usage['seconds'], 60)
     return f"{minutes}m {seconds:02}s, {usage['turns']} turns, {usage['tokens']:,} tokens, ~${usage['cost_usd']:.2f}"
 
+def load_rulings(stage, folder):
+    """The owner rulings stage.py gave the reviewers, as [{url, author}]; [] when none or unreadable."""
+    try:
+        value = json.loads((Path(folder)/stage/'_rulings.json').read_text(encoding='utf-8'))
+    except (OSError, ValueError):
+        return []
+    if not isinstance(value, list):
+        return []
+    return [r for r in value if isinstance(r, dict) and isinstance(r.get('url'), str) and RULING_URL.fullmatch(r['url'])
+            and isinstance(r.get('author'), str)]
+
 def load_note(stage, folder):
     """Why stage.py ran no reviewer, if it said so."""
     try:
@@ -195,8 +206,11 @@ def problems(stage, reports, check_result='', note=''):
         found.append('The project checks did not pass.')
     return found
 
-def summary_markdown(stage, reports, check_result='', links=None, note=''):
-    """The table: one row per reviewer on the roster, with each one's run figures when known."""
+def summary_markdown(stage, reports, check_result='', links=None, note='', rulings=None):
+    """The table: one row per reviewer on the roster, with each one's run figures when known.
+
+    rulings: the owner rulings the reviewers read. Each is listed with the findings that cite it,
+    so the record does not depend on a reviewer keeping the finding it cleared."""
     links = links or {}
     failing = problems(stage, reports, check_result, note)
     lines = [f"## Review summary: {stage} — {'check fails' if failing else 'check passes'}", '']
@@ -220,9 +234,17 @@ def summary_markdown(stage, reports, check_result='', links=None, note=''):
     if stage == 'build' and check_result:
         lines += ['', f'Project checks: {check_result}.']
     applied = [(p, f) for p, r in reports.items() if r for f in r['findings'] if f.get('ruling')]
-    if applied:
+    listed = [r['url'] for r in rulings or []]
+    if rulings:
+        lines += ['', 'Owner rulings the reviewers read:']
+        for r in rulings:
+            cited = [f"{p}: {cell(f['title'], 160)}" for p, f in applied if f['ruling'] == r['url']]
+            lines.append(f"- [Ruling by {cell(r['author'], 40)}]({r['url']}): "
+                         + ('clears ' + '; '.join(cited) if cited else 'no finding cites it. See the reports for how it was applied.'))
+    unlisted = [(p, f) for p, f in applied if f['ruling'] not in listed]
+    if unlisted:
         lines += ['', 'Owner rulings applied:']
-        lines += [f"- {p}: {cell(f['title'], 160)}, cleared by [this ruling]({f['ruling']})" for p, f in applied]
+        lines += [f"- {p}: {cell(f['title'], 160)}, cleared by [this ruling]({f['ruling']})" for p, f in unlisted]
     if any(r and r.get('_usage') for r in reports.values()):
         lines += ['', 'Run figures come from Claude Code. On a plan token the cost is an estimate, not a charge.']
     return '\n'.join(lines)+'\n'
@@ -234,7 +256,7 @@ def main(stage, folder=None):
     result = os.environ.get('CHECK_RESULT', '')
     reports = load_reports(stage, folder)
     note = load_note(stage, folder)
-    table = summary_markdown(stage, reports, result, note=note)
+    table = summary_markdown(stage, reports, result, note=note, rulings=load_rulings(stage, folder))
     if os.environ.get('GITHUB_STEP_SUMMARY'):
         with open(os.environ['GITHUB_STEP_SUMMARY'], 'a', encoding='utf-8') as out:
             out.write(table+'\n'+'\n'.join(report_markdown(r) for r in reports.values() if r))

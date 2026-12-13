@@ -181,6 +181,8 @@ def review(context, stage, document=None):
     if rulings:
         context += '\n\n' + owner_rulings.prompt_text(rulings) + '\n'
     known = {r['url'] for r in rulings}
+    # Saved beside the reports, so the summary lists every ruling read, whatever the reports say.
+    (folder/'_rulings.json').write_text(json.dumps([{k: r[k] for k in ('url', 'author')} for r in rulings])+'\n', encoding='utf-8')
     reports = {}
     for role, options in reviewers:
         reports[role] = None
