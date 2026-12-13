@@ -39,6 +39,7 @@ The project keeps three short workflows that call these with `uses: <owner>/dev-
 - `intent-flow.yml`, on push to main and on workflow_dispatch with a `change` input. Inputs: `change-prefix` (for example CT), `retry-change` (pass `${{ inputs.change }}`), `build-paths` (space-separated folders, each ending in /), `build-excluded-suffixes`, `build-instructions` (the same scope in words, for the implementer), `commit-name`, `claude-code-version`, `app-id`. Use `secrets: inherit`. The publish job reads SDLC_APP_PRIVATE_KEY from the `sdlc-publisher` environment (input `publisher-environment`).
 - `intent-review.yml`, on pull_request to main. Inputs: `change-prefix`, `check-command` (the project's tests and checks), `comment-marker` (hidden comment marker, kept per project), `claude-code-version`. Pass the secret CLAUDE_CODE_OAUTH_TOKEN. The calling job must grant `pull-requests: write` for the comment job.
 - `address-comments.yml`, on workflow_dispatch with a `pr` input. Inputs: `pr` (pass `${{ inputs.pr }}`), `change-prefix`, `build-paths`, `build-excluded-suffixes`, `build-instructions`, `comment-marker`, `commit-name`, `claude-code-version` and `app-id` as above, `ignored-authors` (accounts never answered), `max-threads` (default 10). Use `secrets: inherit`. The calling job must grant `pull-requests: read`. Set a concurrency group in the calling workflow, so two runs never answer the same thread. GitHub offers the workflow only once its file is on main.
+- `coverage-gate.yml`, as a job in the project's release workflow; make the production job need it. Inputs (all optional): `settings` (default `.claude/harness/coverage.json`), `python-version`, `node-version`, `coverage-version`, `c8-version`. It needs no secrets. See "Coverage gate" below.
 
 GitHub names checks from a called workflow `<calling job> / <job>`. If the calling job is `review`, require `review / assess` in the branch ruleset.
 
@@ -106,6 +107,32 @@ The push is never forced. If someone pushes to the branch after the scan, the ru
 
 A run answers at most `max-threads` threads per PR, longest-waiting first, and each model call has the HARNESS_BUDGET_USD cap. A role that does not finish leaves its threads unanswered and fails the run; run it again to retry.
 
+## Coverage gate
+
+`coverage-gate.yml` starts the project's service on the runner at 127.0.0.1, instrumented, and runs the project's integration tests against it. It fails when line or branch coverage is below the project's minimums. The project's production job needs it, so low coverage stops a release. It runs on the runner, not on the deployed stack: a stopped Cloud Run container loses its coverage files.
+
+- **Python:** coverage.py with `branch`, `parallel` and `sigterm` on. The gate stops the service with SIGTERM and combines the data.
+- **Node:** c8, which reads V8's own coverage. The service must exit cleanly on SIGTERM (for example `process.on("SIGTERM", () => server.close(() => process.exit(0)))`), or no data is written and the gate fails.
+
+Settings, in `.claude/harness/coverage.json`:
+
+    {
+      "language": "python",
+      "start": ["app/server.py"],
+      "ready_path": "/health",
+      "tests": ["python3", "scripts/test_local.py"],
+      "url_env": "SERVICE_URL",
+      "env": {"SERVICE_TOKEN": "local"},
+      "source": ["app"],
+      "omit": ["*/tests/*"],
+      "minimum": {"lines": 80, "branches": 70}
+    }
+
+`start` is what follows the interpreter. The service must read its port from `PORT`. The tests get the service's address in `url_env`, plus anything in `env`; don't put secrets there. `ready_path` is any path that answers once the service is up. `ready_seconds` (default 30) and `test_seconds` (default 1200) are optional. Unknown or invalid settings fail the gate.
+
+Both minimums must be met. A file with no branches counts as 100% for branches, and the summary says so. If the tests fail, coverage isn't judged and the gate fails. The run summary shows both totals and, per file, the lines that did not run; the full report is kept as the `coverage-report` artifact.
+
+How deep it goes: a branch is one decision, such as an `if` taken and not taken. Neither tool checks each part of `a and b` separately or combinations of branches. coverage.py doesn't count a one-line `x if c else y`; c8 does count ternaries and `&&` / `||`. Coverage shows which code the tests ran, not what they checked. Line coverage includes code that runs at startup, such as imports, so the branch minimum is the stricter of the two.
 ## References
 
 [Claude Code plugins](https://code.claude.com/docs/en/plugins) · [Claude project subagents and preloaded skills](https://code.claude.com/docs/en/sub-agents) · [Claude CLI flags](https://code.claude.com/docs/en/cli-reference) · [Reusing workflows](https://docs.github.com/en/actions/how-tos/reuse-automations/reuse-workflows).
