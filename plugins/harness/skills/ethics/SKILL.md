@@ -30,6 +30,6 @@ The product intent declares an industry category from the harness list (config/c
 
 - **Clear violation:** block. Name the category, file and line or section, and the evidence.
 - **Uncertain:** block with "needs owner ruling" and the exact question. Do not issue a religious ruling of your own. Escalate to the named owner (CODEOWNERS for the record).
-- **Owner ruling recorded:** an approved intent, spec or plan may record the owner's ruling for a specific item. Accept a recorded ruling for that item only; still check everything else.
+- **Owner ruling recorded:** an approved product intent, intent, spec or plan may record the owner's ruling for a specific item, or the owner may rule in a PR comment (see "Owner rulings" in harness:review-report). Accept a ruling for that item only; still check everything else.
 - Suggest a permitted alternative where one is obvious, for example a fixed, disclosed service charge instead of time-based interest, or an opt-in summary instead of engagement notifications.
 - Review the change in front of you and what it newly enables. Report pre-existing concerns as non-blocking notes.

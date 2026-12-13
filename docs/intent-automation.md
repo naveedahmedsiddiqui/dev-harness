@@ -34,11 +34,12 @@ The CLI selects each role with --agent, so it runs as the active agent for that 
 
 ## Calling the workflows
 
-The project keeps three short workflows that call these with `uses: <owner>/dev-harness/.github/workflows/<file>@main`:
+The project keeps short workflows that call these with `uses: <owner>/dev-harness/.github/workflows/<file>@main`:
 
 - `intent-flow.yml`, on push to main and on workflow_dispatch with a `change` input. Inputs: `change-prefix` (for example CT), `retry-change` (pass `${{ inputs.change }}`), `build-paths` (space-separated folders, each ending in /), `build-excluded-suffixes`, `build-instructions` (the same scope in words, for the implementer), `commit-name`, `claude-code-version`, `app-id`. Use `secrets: inherit`. The publish job reads SDLC_APP_PRIVATE_KEY from the `sdlc-publisher` environment (input `publisher-environment`).
-- `intent-review.yml`, on pull_request to main. Inputs: `change-prefix`, `check-command` (the project's tests and checks), `comment-marker` (hidden comment marker, kept per project), `claude-code-version`. Pass the secret CLAUDE_CODE_OAUTH_TOKEN. The calling job must grant `pull-requests: write` for the comment job.
+- `intent-review.yml`, on pull_request to main. Inputs: `change-prefix`, `check-command` (the project's tests and checks), `comment-marker` (hidden comment marker, kept per project), `claude-code-version`, and optionally `ignored-authors` (accounts whose rulings never count, such as the bot that opens PRs). Pass the secret CLAUDE_CODE_OAUTH_TOKEN. The calling job must grant `pull-requests: write` for the comment job.
 - `address-comments.yml`, on workflow_dispatch with a `pr` input. Inputs: `pr` (pass `${{ inputs.pr }}`), `change-prefix`, `build-paths`, `build-excluded-suffixes`, `build-instructions`, `comment-marker`, `commit-name`, `claude-code-version` and `app-id` as above, `ignored-authors` (accounts never answered), `max-threads` (default 10). Use `secrets: inherit`. The calling job must grant `pull-requests: read`. Set a concurrency group in the calling workflow, so two runs never answer the same thread. GitHub offers the workflow only once its file is on main.
+- `ruling-rerun.yml`, on `issue_comment` (types created and edited). Inputs: `review-workflow` (the file name of the project's review workflow, for example `intent-review.yml`) and `ignored-authors` as for the review. It needs no secrets. The calling job must grant `actions: write` and `pull-requests: read`. See "Owner rulings" below.
 - `coverage-gate.yml`, as a job in the project's release workflow; make the production job need it. Inputs (all optional): `settings` (default `.claude/harness/coverage.json`), `python-version`, `node-version`, `coverage-version`, `c8-version`. It needs no secrets. See "Coverage gate" below.
 
 GitHub names checks from a called workflow `<calling job> / <job>`. If the calling job is `review`, require `review / assess` in the branch ruleset.
@@ -58,7 +59,7 @@ Each source merge produces a deterministic branch and PR. Rerun a failed Actions
 
 PR verification uses the GitHub merge result for tests, the project's base-branch skills and documents, and this harness's agents, scripts and plugin for assessment. A mid-run PR head change aborts that assessment; the new synchronize event starts another. Tests and role verdicts must pass. Reviewers see manual verification gaps in the report. A successful check does not constitute human sign-off.
 
-Stage-document PRs get the same treatment. classify.py gives a same-repo PR the build review when it comes from a generated build branch. A same-repo PR that adds exactly one intent, spec or plan document gets the gate review. The gate reviews the PR's copy of that document against the upstream records already on main. Adding documents for two stages or changes in one PR fails assess. So does a PR that cannot be classified. A PR from a fork is never reviewed by a model. If a persona fails a document, fix the document in the same PR, or record the owner's ruling on the specific item in it. Either push reruns the check. The personas accept a recorded ruling only for the item it names.
+Stage-document PRs get the same treatment. classify.py gives a same-repo PR the build review when it comes from a generated build branch. A same-repo PR that adds exactly one intent, spec or plan document gets the gate review. The gate reviews the PR's copy of that document against the upstream records already on main. Adding documents for two stages or changes in one PR fails assess. So does a PR that cannot be classified. A PR from a fork is never reviewed by a model. If a persona fails a document, fix the document in the same PR, or rule on the finding: record the ruling in the document, or post it as a PR comment (see "Owner rulings"). A push or a ruling comment reruns the check. The personas accept a recorded ruling only for the item it names.
 
 ## The product intent
 
@@ -102,6 +103,18 @@ An entry can also be an object that sets the reviewer's model, effort and budget
 `stage.py` saves each report as `REPORTS/<stage>/<persona>.json`, with the reviewer's run figures (time, turns, tokens and Claude Code's cost estimate) in `<persona>.usage.json`; the summary shows them in its Run column, and on a plan token the cost is an estimate, not a charge. With no product intent, `_harness.json` says why no reviewer ran. CI keeps them all in the run's `agent-reports-<attempt>` artifact. `summarize_reviews.py` then compares them with the roster. To see the same table in a terminal, download that artifact and run this from the project folder:
 
     python3 <harness>/plugins/harness/automation/summarize_reviews.py intent <reports folder>
+
+When a finding questions a choice, such as a platform, language, framework, data store or host, the reviewer also says what it proposes and why. The report shows it as **Proposed**.
+
+## Owner rulings
+
+To overrule a finding, post a PR conversation comment that starts with `Ruling:` and gives the reason, for example:
+
+    Ruling: Cloud Run stays. The release gates and the private ID-token access are built on it, and the demo needs nothing else.
+
+A ruling counts only when its author is a person with write access who is not the PR's author and not in `ignored-authors`. `ruling-rerun.yml` re-runs the PR's latest review on the same commit, waiting for it first if it is still running, so the required check and any approval stay on that commit. The review's evidence step reads every ruling on the PR and passes them to each reviewer as data.
+
+A ruling that clearly addresses a finding and gives a reason clears it: the finding stays in the report as advisory, with a link to the ruling, and the summary lists it under "Owner rulings applied". A ruling with no reason, or one that matches no finding, clears nothing, and the reviewer says why. A ruling covers only what it names. It stays on the PR; it is not copied into the document. Editing a ruling comment re-runs the review too.
 
 On the PR there is one summary comment with a row per reviewer, and one comment per reviewer with the full report. Later runs edit these comments instead of adding new ones. A separate comment job posts them with the only PR-write token in the workflow. It runs no model and no PR code. The model job keeps a read-only token. @-mentions in report text are neutralised so they notify nobody.
 

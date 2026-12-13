@@ -19,6 +19,8 @@ VERDICTS = ('pass', 'concerns', 'block')        # mildest first
 SCHEMA = json.loads((CONFIG/'review-report.schema.json').read_text(encoding='utf-8'))
 TEXT_FIELDS = ('reviewed', 'no_findings_reason', 'notes')
 FINDING_FIELDS = ('severity', 'title', 'location', 'detail', 'fix')
+OPTIONAL_FIELDS = ('proposed', 'ruling')  # may be missing or empty
+RULING_URL = re.compile(r'https://[A-Za-z0-9.-]+/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/pull/[0-9]+#issuecomment-[0-9]+')
 
 def reviewer(entry, stage):
     """(name, options) from a roster entry: a name, or {"role", "model", "effort", "budget_usd"}."""
@@ -69,8 +71,12 @@ def model_schema():
         schema['required'].remove(name)
     return schema
 
-def check_report(value, persona, stage):
-    """Return the complete report, or raise ValueError. A verdict milder than its findings is raised."""
+def check_report(value, persona, stage, rulings=None):
+    """Return the complete report, or raise ValueError. A verdict milder than its findings is raised.
+
+    rulings: the URLs of the owner rulings the reviewer was given. A finding may cite only one
+    of them, and a finding that cites a ruling must be advisory. None skips the URL check,
+    for a report stage.py has already checked."""
     if not isinstance(value, dict):
         raise ValueError('the report is not an object')
     if value.get('persona', persona) != persona or value.get('stage', stage) != stage:
@@ -90,12 +96,21 @@ def check_report(value, persona, stage):
             raise ValueError('a finding is incomplete')
         if f['severity'] not in ('blocking', 'advisory'):
             raise ValueError('a finding has an unknown severity')
+        if not all(isinstance(f.get(k, ''), str) for k in OPTIONAL_FIELDS):
+            raise ValueError('a finding has a proposed or ruling that is not text')
+        cited = f.get('ruling', '').strip()
+        if cited and not RULING_URL.fullmatch(cited):
+            raise ValueError('a finding cites a ruling that is not a PR comment link')
+        if cited and rulings is not None and cited not in rulings:
+            raise ValueError('a finding cites a ruling that is not on the PR')
+        if cited and f['severity'] != 'advisory':
+            raise ValueError('a finding that cites an owner ruling must be advisory')
     if not findings and not value['no_findings_reason'].strip():
         raise ValueError('there are no findings and no reason why')
     implied = 'block' if any(f['severity'] == 'blocking' for f in findings) else 'concerns' if findings else 'pass'
     return {'persona': persona, 'stage': stage, 'reviewed': value['reviewed'],
             'verdict': max(value['verdict'], implied, key=VERDICTS.index),
-            'findings': [{k: f[k] for k in FINDING_FIELDS} for f in findings],
+            'findings': [{**{k: f[k] for k in FINDING_FIELDS}, **{k: f.get(k, '').strip() for k in OPTIONAL_FIELDS}} for f in findings],
             'no_findings_reason': value['no_findings_reason'], 'notes': value['notes']}
 
 def load_reports(stage, folder):
@@ -145,8 +160,13 @@ def report_markdown(report):
     if report['findings']:
         parts.append('### Findings')
         for n, f in enumerate(report['findings'], 1):
-            parts.append(f"**{n}. {f['title'].strip()}** ({f['severity']})\n\n"
-                         f"Where: {f['location'].strip()}\n\n{f['detail'].strip()}\n\n**Fix:** {f['fix'].strip()}")
+            text = (f"**{n}. {f['title'].strip()}** ({f['severity']})\n\n"
+                    f"Where: {f['location'].strip()}\n\n{f['detail'].strip()}\n\n**Fix:** {f['fix'].strip()}")
+            if f.get('proposed'):
+                text += f"\n\n**Proposed:** {f['proposed']}"
+            if f.get('ruling'):
+                text += f"\n\n**Owner ruling:** {f['ruling']} covers this, so it does not block."
+            parts.append(text)
     else:
         parts.append('**Nothing to raise:** '+report['no_findings_reason'].strip())
     if report['notes'].strip():
@@ -199,6 +219,10 @@ def summary_markdown(stage, reports, check_result='', links=None, note=''):
         lines.append(f"| {name} | {verdict} | {len(findings)} | {said} | {usage_cell(report.get('_usage'))} |")
     if stage == 'build' and check_result:
         lines += ['', f'Project checks: {check_result}.']
+    applied = [(p, f) for p, r in reports.items() if r for f in r['findings'] if f.get('ruling')]
+    if applied:
+        lines += ['', 'Owner rulings applied:']
+        lines += [f"- {p}: {cell(f['title'], 160)}, cleared by [this ruling]({f['ruling']})" for p, f in applied]
     if any(r and r.get('_usage') for r in reports.values()):
         lines += ['', 'Run figures come from Claude Code. On a plan token the cost is an estimate, not a charge.']
     return '\n'.join(lines)+'\n'

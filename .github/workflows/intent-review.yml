@@ -21,6 +21,10 @@ on:
         description: 'Claude Code release to install, e.g. 2.1.332'
         type: string
         required: true
+      ignored-authors:
+        description: 'Space-separated logins whose "Ruling:" comments never count, e.g. the bot account that opens PRs'
+        type: string
+        default: ''
       python-version:
         type: string
         default: '3.12'
@@ -114,6 +118,8 @@ jobs:
     if: always() && !cancelled() && (needs.identify.result != 'success' || needs.identify.outputs.change != '')
     runs-on: ubuntu-latest
     timeout-minutes: 40
+    # pull-requests: read lets the evidence step read the PR's "Ruling:" comments.
+    permissions: {contents: read, pull-requests: read}
     outputs:
       # Lets comment fetch this attempt's reports, not those of an earlier attempt.
       reports: agent-reports-${{ github.run_attempt }}
@@ -147,6 +153,8 @@ jobs:
           KIND: ${{ needs.identify.outputs.kind }}
           CHANGE: ${{ needs.identify.outputs.change }}
           DOC: ${{ needs.identify.outputs.doc }}
+          GITHUB_TOKEN: ${{ github.token }}
+          HARNESS_IGNORED_AUTHORS: ${{ inputs.ignored-authors }}
         run: |
           gh auth setup-git
           git fetch --no-tags origin "refs/pull/$PR_NUM/head"
@@ -156,6 +164,7 @@ jobs:
           if [[ "$KIND" == gate ]]; then
             git show "$HEAD_SHA:intent/$CHANGE/$DOC.md" > .stage-evidence/document.md
           fi
+          python3 ../harness/plugins/harness/automation/rulings.py collect "$PR_NUM" .stage-evidence/rulings.json
       - uses: actions/download-artifact@v4
         if: needs.identify.outputs.kind == 'build'
         with: {name: harness-checks, path: project/.stage-evidence}
