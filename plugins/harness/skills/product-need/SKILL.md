@@ -4,15 +4,15 @@ description: Use when capturing or reviewing an intent or spec. Question whether
 ---
 # Product need and experience
 
-## Need for new software (once, at the start)
+## Need for new software (product intent only)
 
-Apply only when an intent proposes a new product, app or service, not to each feature of existing software. Then ask:
+Apply only to the product intent (intent/<PREFIX>-000-<name>/product.md), which proposes the product as a whole. Then ask:
 
 - What problem is solved, for whom, and how is it handled today?
 - What already exists (products, open source, internal tools), and what does each lack for this need?
 - Why build instead of adopt, extend or buy? Is the evidence for the need real (users, incidents, data) or assumed?
 
-Blocking: a new product intent that names no evidence of need or no comparison with what exists. For a feature of existing software, write one line naming the record where the product's need was established, and move on.
+Blocking: a product intent that names no evidence of need or no comparison with what exists. For any later intent, write one line naming the product intent, where the need was established, and move on.
 
 ## Feature experience (every feature)
 

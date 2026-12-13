@@ -4,7 +4,8 @@ Usage: classify.py BASE HEAD BRANCH SAME_REPO
 
 Writes change=, kind= and doc= to GITHUB_OUTPUT:
   kind=build    generated implementation branch automation/<change>/build-<sha12>
-  kind=gate     the PR adds exactly one stage document intent/<change>/{intent,spec,plan}.md
+  kind=gate     the PR adds exactly one stage document intent/<change>/{intent,spec,plan}.md,
+                or the product intent intent/<PREFIX>-000-<name>/product.md (doc=product)
   kind=invalid  the PR adds stage documents for more than one stage or change
   (empty)       nothing to review, including every PR from a fork
 """
@@ -15,7 +16,7 @@ if not re.fullmatch(r'[A-Z][A-Z0-9]*', prefix):
     sys.exit('Set HARNESS_CHANGE_PREFIX to the project change-ID prefix, e.g. CT.')
 change_id = prefix + r'-[0-9]+-[a-z0-9]+(?:-[a-z0-9]+)*'
 build_branch = re.compile(r'automation/(' + change_id + r')/build-[a-f0-9]{12}')
-document = re.compile(r'intent/(' + change_id + r')/(intent|spec|plan)\.md')
+document = re.compile(r'intent/(' + change_id + r')/(intent|spec|plan)\.md|intent/(' + prefix + r'-000-[a-z0-9]+(?:-[a-z0-9]+)*)/(product)\.md')
 
 def classify(base, head, branch, same_repo):
     if same_repo != 'true':
@@ -25,7 +26,7 @@ def classify(base, head, branch, same_repo):
         return {'change': m.group(1), 'kind': 'build'}
     paths = subprocess.check_output(['git','diff','--no-renames','--diff-filter=A','--name-only','-z',
                                      f'{base}...{head}','--','intent/']).decode().split('\0')
-    docs = [m.groups() for m in map(document.fullmatch, paths) if m]
+    docs = [tuple(g for g in m.groups() if g) for m in map(document.fullmatch, paths) if m]
     if not docs:
         return {}
     if len(docs) > 1:

@@ -8,6 +8,8 @@ Apply the sections that match what the change touches. Recorded project constrai
 
 ## Technology choices
 
+Apply to the product intent, whose Technology choices section records the platform (web or mobile), languages, frameworks, data stores and hosting. Apply again only to a later change that is architecture-level: a new database, framework, language, service or platform. Otherwise cite the product intent and skip this section.
+
 Use the domain's and stack's established best practices. Survey the current popular options with their trade-offs before settling on one. Do not anchor on the first or familiar choice. Blocking: a new framework, language, service or major library chosen with no alternatives considered.
 
 ## Web services and sites

@@ -1,0 +1,28 @@
+{
+  "_about": "Industry categories for a product intent, and the prohibited-item ethics checks that can apply to each. The software-ethics checks always apply. A project may add or replace categories in .claude/harness/categories.json, in the same shape.",
+  "checks": {
+    "interest": "Interest (riba)",
+    "indecency": "Pornography and indecency",
+    "addictive-design": "Addictive or distracting design",
+    "intoxicants": "Alcohol and intoxicants",
+    "gambling": "Gambling and games of chance (maysir)"
+  },
+  "categories": {
+    "Finance": ["interest", "gambling"],
+    "Insurance": ["interest", "gambling"],
+    "Healthcare": ["intoxicants"],
+    "E-commerce": ["interest", "indecency", "addictive-design", "intoxicants", "gambling"],
+    "Media": ["indecency", "addictive-design", "intoxicants", "gambling"],
+    "Social": ["indecency", "addictive-design", "intoxicants", "gambling"],
+    "Gaming": ["indecency", "addictive-design", "gambling"],
+    "Education": ["addictive-design"],
+    "Food & Beverage": ["intoxicants", "addictive-design"],
+    "Travel & Hospitality": ["interest", "intoxicants"],
+    "HR": ["interest"],
+    "Productivity": ["addictive-design"],
+    "Developer tools": [],
+    "Government": ["interest"],
+    "Real estate": ["interest"],
+    "Logistics": ["intoxicants"]
+  }
+}

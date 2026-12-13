@@ -13,14 +13,31 @@ from pathlib import Path
 
 CONFIG = Path(__file__).resolve().parents[1]/'config'
 OVERRIDE = Path('.claude/harness/roster.json')  # in the project; CI reads the base branch's copy
-STAGES = ('intent', 'spec', 'plan', 'build')
+STAGES = ('product', 'intent', 'spec', 'plan', 'build')
+EFFORTS = ('low', 'medium', 'high', 'xhigh', 'max')
 VERDICTS = ('pass', 'concerns', 'block')        # mildest first
 SCHEMA = json.loads((CONFIG/'review-report.schema.json').read_text(encoding='utf-8'))
 TEXT_FIELDS = ('reviewed', 'no_findings_reason', 'notes')
 FINDING_FIELDS = ('severity', 'title', 'location', 'detail', 'fix')
 
-def load_roster(stage):
-    """Return the reviewers the stage needs. A project may replace the list for any stage."""
+def reviewer(entry, stage):
+    """(name, options) from a roster entry: a name, or {"role", "model", "effort", "budget_usd"}."""
+    bad = (f'Each {stage} roster entry must be a reviewer name, or {{"role": name}} with optional "model", '
+           f'"effort" ({", ".join(EFFORTS)}) and "budget_usd" (over 0, at most 50).')
+    if isinstance(entry, str):
+        entry = {'role': entry}
+    if not isinstance(entry, dict) or set(entry) - {'role', 'model', 'effort', 'budget_usd'}:
+        sys.exit(bad)
+    name, model, effort, budget = entry.get('role'), entry.get('model'), entry.get('effort'), entry.get('budget_usd')
+    if (not isinstance(name, str) or not re.fullmatch(r'[a-z]+(?:-[a-z]+)*', name) or name == 'summary'
+            or (model is not None and not (isinstance(model, str) and re.fullmatch(r'[a-z0-9][a-z0-9.\[\]-]*', model)))
+            or (effort is not None and effort not in EFFORTS)
+            or (budget is not None and not (isinstance(budget, (int, float)) and not isinstance(budget, bool) and 0 < budget <= 50))):
+        sys.exit(bad)
+    return name, {k: v for k, v in (('model', model), ('effort', effort), ('budget_usd', budget)) if v is not None}
+
+def load_reviewers(stage):
+    """Return [(name, options)] for the stage. A project may replace the list for any stage."""
     if stage not in STAGES:
         sys.exit('Unknown review stage: '+stage)
     roster = json.loads((CONFIG/'roster.json').read_text(encoding='utf-8'))
@@ -32,12 +49,17 @@ def load_roster(stage):
         if not isinstance(own, dict) or set(own) - set(STAGES):
             sys.exit(f'{OVERRIDE.as_posix()} must map stages ({", ".join(STAGES)}) to lists of reviewers.')
         roster.update(own)
-    names = roster[stage]
-    if (not isinstance(names, list) or not names
-            or not all(isinstance(n, str) and re.fullmatch(r'[a-z]+(?:-[a-z]+)*', n) and n != 'summary' for n in names)
-            or len(set(names)) != len(names)):
-        sys.exit(f'The {stage} roster must be a list of one or more different reviewer names.')
-    return names
+    entries = roster[stage]
+    if not isinstance(entries, list) or not entries:
+        sys.exit(f'The {stage} roster must be a list of one or more different reviewers.')
+    reviewers = [reviewer(e, stage) for e in entries]
+    if len({n for n, _ in reviewers}) != len(reviewers):
+        sys.exit(f'The {stage} roster must be a list of one or more different reviewers.')
+    return reviewers
+
+def load_roster(stage):
+    """Return the names of the reviewers the stage needs."""
+    return [name for name, _ in load_reviewers(stage)]
 
 def model_schema():
     """The report schema without the fields stage.py fills in itself."""
@@ -77,7 +99,9 @@ def check_report(value, persona, stage):
             'no_findings_reason': value['no_findings_reason'], 'notes': value['notes']}
 
 def load_reports(stage, folder):
-    """Return {persona: report or None}, in roster order. None means missing or not valid."""
+    """Return {persona: report or None}, in roster order. None means missing or not valid.
+
+    A report carries '_usage' when stage.py saved the reviewer's run figures beside it."""
     reports = {}
     for persona in load_roster(stage):
         try:
@@ -85,7 +109,35 @@ def load_reports(stage, folder):
             reports[persona] = check_report(value, persona, stage)
         except (OSError, ValueError):
             reports[persona] = None
+            continue
+        try:
+            reports[persona]['_usage'] = usage_of(json.loads((Path(folder)/stage/(persona+'.usage.json')).read_text(encoding='utf-8')))
+        except (OSError, ValueError, TypeError):
+            pass
     return reports
+
+def usage_of(result):
+    """The run figures from claude's JSON result: seconds, turns, tokens, cost estimate. Numbers only."""
+    def number(value):
+        return value if isinstance(value, (int, float)) and not isinstance(value, bool) and value >= 0 else 0
+    tokens = result.get('usage') if isinstance(result.get('usage'), dict) else {}
+    return {'seconds': round(number(result.get('duration_ms'))/1000), 'turns': int(number(result.get('num_turns'))),
+            'tokens': int(sum(number(tokens.get(k)) for k in ('input_tokens', 'output_tokens',
+                                                             'cache_creation_input_tokens', 'cache_read_input_tokens'))),
+            'cost_usd': round(float(number(result.get('total_cost_usd'))), 2)}
+
+def usage_cell(usage):
+    if not usage:
+        return '-'
+    minutes, seconds = divmod(usage['seconds'], 60)
+    return f"{minutes}m {seconds:02}s, {usage['turns']} turns, {usage['tokens']:,} tokens, ~${usage['cost_usd']:.2f}"
+
+def load_note(stage, folder):
+    """Why stage.py ran no reviewer, if it said so."""
+    try:
+        return str(json.loads((Path(folder)/stage/'_harness.json').read_text(encoding='utf-8'))['reason'])
+    except (OSError, ValueError, KeyError, TypeError):
+        return ''
 
 def report_markdown(report):
     """One reviewer's full report."""
@@ -110,9 +162,9 @@ def cell(text, limit=220):
         text = text.replace(char, safe)
     return text
 
-def problems(stage, reports, check_result=''):
+def problems(stage, reports, check_result='', note=''):
     """Return why the check must fail, as a list of sentences. Empty means it passes."""
-    found = []
+    found = [note] if note else []
     missing = [p for p, r in reports.items() if r is None]
     blocked = [p for p, r in reports.items() if r and r['verdict'] == 'block']
     if missing:
@@ -123,17 +175,17 @@ def problems(stage, reports, check_result=''):
         found.append('The project checks did not pass.')
     return found
 
-def summary_markdown(stage, reports, check_result='', links=None):
-    """The table: one row per reviewer on the roster."""
+def summary_markdown(stage, reports, check_result='', links=None, note=''):
+    """The table: one row per reviewer on the roster, with each one's run figures when known."""
     links = links or {}
-    failing = problems(stage, reports, check_result)
+    failing = problems(stage, reports, check_result, note)
     lines = [f"## Review summary: {stage} — {'check fails' if failing else 'check passes'}", '']
     lines += [' '.join(failing) or 'Every reviewer on the roster reported, and none is blocking.', '']
-    lines += ['| Reviewer | Verdict | Findings | What they said |', '|---|---|---|---|']
+    lines += ['| Reviewer | Verdict | Findings | What they said | Run |', '|---|---|---|---|---|']
     for persona, report in reports.items():
         name = f'[{persona}]({links[persona]})' if persona in links else persona
         if report is None:
-            lines.append(f'| {name} | **missing** | - | No valid report for this run. The run log says why. |')
+            lines.append(f'| {name} | **missing** | - | {"Not run." if note else "No valid report for this run. The run log says why."} | - |')
             continue
         findings = report['findings']
         if findings:
@@ -144,9 +196,11 @@ def summary_markdown(stage, reports, check_result='', links=None):
         else:
             said = cell(report['no_findings_reason'])
         verdict = '**block**' if report['verdict'] == 'block' else report['verdict']
-        lines.append(f'| {name} | {verdict} | {len(findings)} | {said} |')
+        lines.append(f"| {name} | {verdict} | {len(findings)} | {said} | {usage_cell(report.get('_usage'))} |")
     if stage == 'build' and check_result:
         lines += ['', f'Project checks: {check_result}.']
+    if any(r and r.get('_usage') for r in reports.values()):
+        lines += ['', 'Run figures come from Claude Code. On a plan token the cost is an estimate, not a charge.']
     return '\n'.join(lines)+'\n'
 
 def main(stage, folder=None):
@@ -155,14 +209,15 @@ def main(stage, folder=None):
         sys.exit('Give the reports folder, or set REPORTS.')
     result = os.environ.get('CHECK_RESULT', '')
     reports = load_reports(stage, folder)
-    table = summary_markdown(stage, reports, result)
+    note = load_note(stage, folder)
+    table = summary_markdown(stage, reports, result, note=note)
     if os.environ.get('GITHUB_STEP_SUMMARY'):
         with open(os.environ['GITHUB_STEP_SUMMARY'], 'a', encoding='utf-8') as out:
             out.write(table+'\n'+'\n'.join(report_markdown(r) for r in reports.values() if r))
     # Import here: stage.py imports this module.
     from stage import log_untrusted
     log_untrusted('review summary', table)
-    failing = problems(stage, reports, result)
+    failing = problems(stage, reports, result, note)
     if failing:
         sys.exit(' '.join(failing))
 

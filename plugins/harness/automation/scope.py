@@ -1,13 +1,13 @@
 """Validate the staged patch in a clean checkout before publishing a branch.
 
-Usage: scope.py STAGE CHANGE     STAGE is intent, design (the spec), plan or build
+Usage: scope.py STAGE CHANGE     STAGE is product, intent, design (the spec), plan or build
 Env: HARNESS_BUILD_PATHS        space-separated path prefixes a build may change, e.g. "src/ tests/"
      HARNESS_BUILD_EXCLUDED_SUFFIXES  space-separated file-name endings a build may not add or change
 """
 import os, re, subprocess, sys
 from pathlib import PurePosixPath
 
-DOCUMENTS = {'intent': 'intent', 'design': 'spec', 'plan': 'plan'}
+DOCUMENTS = {'product': 'product', 'intent': 'intent', 'design': 'spec', 'plan': 'plan'}
 
 def staged():
     """Return (paths, raw modes) of the staged change."""
