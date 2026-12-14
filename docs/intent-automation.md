@@ -40,7 +40,7 @@ The project keeps short workflows that call these with `uses: <owner>/dev-harnes
 - `intent-review.yml`, on pull_request to main. Inputs: `change-prefix`, `check-command` (the project's tests and checks), `comment-marker` (hidden comment marker, kept per project), `claude-code-version`, and optionally `ignored-authors` (accounts whose rulings never count, such as the bot that opens PRs). Pass the secret CLAUDE_CODE_OAUTH_TOKEN. The calling job must grant `pull-requests: write` for the comment job.
 - `address-comments.yml`, on workflow_dispatch with a `pr` input. Inputs: `pr` (pass `${{ inputs.pr }}`), `change-prefix`, `build-paths`, `build-excluded-suffixes`, `build-instructions`, `comment-marker`, `commit-name`, `claude-code-version` and `app-id` as above, `ignored-authors` (accounts never answered), `max-threads` (default 10). Use `secrets: inherit`. The calling job must grant `pull-requests: read`. Set a concurrency group in the calling workflow, so two runs never answer the same thread. GitHub offers the workflow only once its file is on main.
 - `ruling-rerun.yml`, on `issue_comment` (types created and edited). Inputs: `review-workflow` (the file name of the project's review workflow, for example `intent-review.yml`) and `ignored-authors` as for the review. It needs no secrets. The calling job must grant `contents: read`, `actions: write` and `pull-requests: read`; GitHub refuses to start it with less. See "Owner rulings" below.
-- `coverage-gate.yml`, as a job in the project's release workflow; make the production job need it. Inputs (all optional): `settings` (default `.claude/harness/coverage.json`), `python-version`, `node-version`, `coverage-version`, `c8-version`. It needs no secrets. See "Coverage gate" below.
+- `coverage-gate.yml`, as a job in the project's release workflow; make the production job need it. Inputs (all optional): `settings` (default `.claude/harness/coverage.json`), `python-version`, `node-version`, `coverage-version`, `c8-version`, `postgres-version` (default 17). It needs no secrets. See "Coverage gate" below.
 
 GitHub names checks from a called workflow `<calling job> / <job>`. If the calling job is `review`, require `review / assess` in the branch ruleset.
 
@@ -162,6 +162,12 @@ Settings, in `.claude/harness/coverage.json`:
       "omit": ["*/tests/*"],
       "minimum": {"lines": 80, "branches": 70}
     }
+
+A service that needs a database adds a `postgres` entry:
+
+    "postgres": {"url_env": "DATABASE_URL", "setup": ["node", "db/migrate.js"]}
+
+The workflow then starts an empty Postgres (image `postgres:<postgres-version>`) on the runner, bound to 127.0.0.1 and thrown away with the job. The gate passes its address in `url_env` to the `setup` command, the service and the tests. `setup` is optional and runs once before the service starts, for example to apply migrations; if it fails, the gate fails and `setup.log` is in the report. Each run starts from an empty database, so the tests create the data they need. Without the entry no database is started. Run outside the workflow, a gate with a `postgres` entry fails, because no database was started.
 
 `start` is what follows the interpreter. The service must read its port from `PORT`. The tests get the service's address in `url_env`, plus anything in `env`; don't put secrets there. `ready_path` is any path that answers once the service is up. `ready_seconds` (default 30) and `test_seconds` (default 1200) are optional. Unknown or invalid settings fail the gate.
 

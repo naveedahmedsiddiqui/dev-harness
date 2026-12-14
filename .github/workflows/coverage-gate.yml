@@ -25,6 +25,10 @@ on:
         description: 'c8 release, for Node projects'
         type: string
         default: 10.1.2
+      postgres-version:
+        description: 'Postgres image tag, used only when the settings have a postgres entry'
+        type: string
+        default: '17'
       harness-repository:
         type: string
         default: naveedahmedsiddiqui/dev-harness
@@ -55,6 +59,26 @@ jobs:
         run: |
           language=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("language",""))' "$SETTINGS" || true)
           echo "language=$language" >> "$GITHUB_OUTPUT"
+          postgres=$(python3 -c 'import json,sys; print("true" if "postgres" in json.load(open(sys.argv[1])) else "false")' "$SETTINGS" || true)
+          echo "postgres=$postgres" >> "$GITHUB_OUTPUT"
+      - name: Start an empty Postgres on the runner
+        # Local to this job and thrown away with it; the password is not a secret.
+        if: steps.settings.outputs.postgres == 'true'
+        env: {POSTGRES_VERSION: '${{ inputs.postgres-version }}'}
+        run: |
+          [[ "$POSTGRES_VERSION" =~ ^[0-9]+(\.[0-9]+)?$ ]] || { echo "::error::postgres-version must be a tag such as 17 or 17.2"; exit 1; }
+          docker run --detach --name harness-postgres --publish 127.0.0.1:5432:5432 \
+            --env POSTGRES_USER=gate --env POSTGRES_PASSWORD=gate --env POSTGRES_DB=gate "postgres:$POSTGRES_VERSION"
+          for _ in $(seq 60); do
+            if docker exec harness-postgres pg_isready --username=gate --dbname=gate --host=127.0.0.1 >/dev/null 2>&1; then
+              echo "HARNESS_DATABASE_URL=postgresql://gate:gate@127.0.0.1:5432/gate" >> "$GITHUB_ENV"
+              exit 0
+            fi
+            sleep 1
+          done
+          docker logs harness-postgres
+          echo "::error::Postgres did not become ready within 60 seconds."
+          exit 1
       - uses: actions/setup-node@v4
         if: steps.settings.outputs.language == 'node'
         with: {node-version: '${{ inputs.node-version }}'}
