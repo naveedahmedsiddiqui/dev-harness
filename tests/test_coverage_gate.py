@@ -1,5 +1,5 @@
 """The coverage gate checks its settings, measures lines and branches, and fails below either minimum."""
-import contextlib, importlib.util, io, json, os, shutil, sys, tempfile, unittest
+import contextlib, importlib.util, io, json, os, shutil, sys, tempfile, unittest, unittest.mock
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -47,11 +47,25 @@ class SettingsTests(InFolder):
             'ready_path': settings(ready_path='health'),
             'start': settings(start='server.py'),
             'url_env': settings(url_env='lower'),
+            'postgres must be': settings(postgres={'url_env': 'DATABASE_URL', 'image': 'x'}),
+            'postgres url_env must be': settings(postgres={'url_env': 'db'}),
+            'must differ': settings(postgres={'url_env': 'SERVICE_URL'}),
+            'postgres setup': settings(postgres={'url_env': 'DATABASE_URL', 'setup': 'migrate.py'}),
         }
         for message, s in cases.items():
             with self.subTest(message), self.assertRaises(gate.GateError) as e:
                 gate.load(self.write('c.json', s))
             self.assertIn(message, str(e.exception))
+
+    def test_postgres_settings_get_an_empty_setup(self):
+        s = gate.load(self.write('c.json', settings(postgres={'url_env': 'DATABASE_URL'})))
+        self.assertEqual(s['postgres'], {'url_env': 'DATABASE_URL', 'setup': []})
+
+    def test_postgres_asked_for_but_not_started_fails(self):
+        with unittest.mock.patch.dict(os.environ, {'HARNESS_DATABASE_URL': ''}):
+            code, text = self.gate(settings(postgres={'url_env': 'DATABASE_URL'}))
+        self.assertEqual(code, 1)
+        self.assertIn('HARNESS_DATABASE_URL is unset', text)
 
     def test_missing_or_broken_settings_fail_with_a_reason(self):
         for content, reason in (('{', 'not valid JSON'), ('[]', 'JSON object')):
@@ -156,6 +170,23 @@ class PythonServiceTests(InFolder):
         code, text = self.gate(settings(env={'EXTRA': 'yes'}, ready_seconds=2))
         self.assertEqual(code, 1)
         self.assertIn('did not answer', text)
+
+    def test_the_database_reaches_setup_service_and_tests(self):
+        # No real Postgres is needed: the gate only passes the address on, and runs setup first.
+        self.write('setup.py', 'import os\nopen("setup-ran", "w").write(os.environ["DATABASE_URL"])\n')
+        self.write('check.py', CHECK + '\nassert open("setup-ran").read() == os.environ["DATABASE_URL"] == "postgresql://x"\n')
+        pg = {'url_env': 'DATABASE_URL', 'setup': [sys.executable, 'setup.py']}
+        with unittest.mock.patch.dict(os.environ, {'HARNESS_DATABASE_URL': 'postgresql://x'}):
+            code, text = self.gate(settings(env={'EXTRA': 'yes'}, postgres=pg, omit=['check.py', 'setup.py']))
+        self.assertEqual(code, 0, text)
+
+    def test_a_failing_database_setup_stops_the_gate(self):
+        self.write('setup.py', 'raise SystemExit(5)\n')
+        pg = {'url_env': 'DATABASE_URL', 'setup': [sys.executable, 'setup.py']}
+        with unittest.mock.patch.dict(os.environ, {'HARNESS_DATABASE_URL': 'postgresql://x'}):
+            code, text = self.gate(settings(env={'EXTRA': 'yes'}, postgres=pg))
+        self.assertEqual(code, 1)
+        self.assertIn('database setup failed (exit 5)', text)
 
     def test_a_service_that_crashes_fails(self):
         self.write('server.py', 'raise SystemExit(4)\n')

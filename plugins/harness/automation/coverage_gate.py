@@ -18,6 +18,10 @@ Settings (.claude/harness/coverage.json):
   omit         optional: file patterns not to measure, e.g. ["*/tests/*"]
   minimum      {"lines": 80, "branches": 70}, in percent
   ready_seconds, test_seconds   optional time limits, default 30 and 1200
+  postgres     optional: {"url_env": "DATABASE_URL", "setup": ["node", "db/migrate.js"]}. The workflow
+               starts an empty Postgres on the runner and passes its address in HARNESS_DATABASE_URL;
+               the gate gives it to the setup command, the service and the tests in url_env. setup
+               (optional) runs once before the service starts, for example to apply migrations.
 """
 import json, os, re, shutil, signal, socket, subprocess, sys, time
 from pathlib import Path
@@ -45,7 +49,7 @@ def load(path):
         raise GateError(f'{path} is not valid JSON: {e}')
     if not isinstance(s, dict):
         raise GateError('The settings must be a JSON object.')
-    known = {'language', 'start', 'ready_path', 'tests', 'url_env', 'env', 'source', 'omit', 'minimum', 'ready_seconds', 'test_seconds'}
+    known = {'language', 'start', 'ready_path', 'tests', 'url_env', 'env', 'source', 'omit', 'minimum', 'ready_seconds', 'test_seconds', 'postgres'}
     if set(s) - known:
         raise GateError(f"Unknown settings: {', '.join(sorted(set(s) - known))}.")
     if s.get('language') not in LANGUAGES:
@@ -69,6 +73,15 @@ def load(path):
     if not isinstance(m, dict) or set(m) != {'lines', 'branches'} or not all(
             isinstance(v, (int, float)) and not isinstance(v, bool) and 0 <= v <= 100 for v in m.values()):
         raise GateError('minimum must be {"lines": N, "branches": N}, each from 0 to 100.')
+    if 'postgres' in s:
+        pg = s['postgres']
+        if not isinstance(pg, dict) or set(pg) - {'url_env', 'setup'}:
+            raise GateError('postgres must be {"url_env": NAME} with an optional "setup" command.')
+        if not isinstance(pg.get('url_env'), str) or not NAME.fullmatch(pg['url_env']):
+            raise GateError('postgres url_env must be a variable name such as DATABASE_URL.')
+        if pg['url_env'] in ('PORT', s['url_env']) or pg['url_env'] in env:
+            raise GateError('postgres url_env must differ from PORT, url_env and the names in env.')
+        strings(pg.setdefault('setup', []), 'postgres setup', allow_empty=True)
     for key, default in (('ready_seconds', 30), ('test_seconds', 1200)):
         v = s.setdefault(key, default)
         if not isinstance(v, int) or isinstance(v, bool) or not 1 <= v <= 3600:
@@ -128,16 +141,41 @@ def stop(process):
             process.wait()
             raise GateError('The service did not stop within 30 seconds of SIGTERM, so its coverage data is incomplete.')
 
+def database(s):
+    """The database variable for the setup, the service and the tests, or {} when none is asked for."""
+    if 'postgres' not in s:
+        return {}
+    url = os.environ.get('HARNESS_DATABASE_URL', '')
+    if not url:
+        raise GateError('The settings ask for Postgres, but none was started (HARNESS_DATABASE_URL is unset). '
+                        'Run the gate through coverage-gate.yml, which starts it.')
+    return {s['postgres']['url_env']: url}
+
+def setup_database(s, db, out):
+    """Run the project's setup command, such as its migrations, once before the service starts."""
+    if not s.get('postgres', {}).get('setup'):
+        return
+    with open(out / 'setup.log', 'w', encoding='utf-8') as log:
+        try:
+            code = subprocess.run(s['postgres']['setup'], env={**os.environ, **db}, stdout=log, stderr=subprocess.STDOUT,
+                                  timeout=s['test_seconds']).returncode
+        except subprocess.TimeoutExpired:
+            raise GateError(f"The database setup did not finish within {s['test_seconds']} seconds.")
+    if code != 0:
+        raise GateError(f'The database setup failed (exit {code}); see setup.log in the coverage report.')
+
 def run(s, out):
     """Start the service, run the tests, stop the service. Returns the test command's exit code."""
     (out / 'data').mkdir(parents=True, exist_ok=True)
+    db = database(s)
+    setup_database(s, db, out)
     port = free_port()
     url = f'http://127.0.0.1:{port}'
     log = open(out / 'service.log', 'w', encoding='utf-8')
-    process = subprocess.Popen(command(s, out), env={**os.environ, 'PORT': str(port)}, stdout=log, stderr=subprocess.STDOUT)
+    process = subprocess.Popen(command(s, out), env={**os.environ, **db, 'PORT': str(port)}, stdout=log, stderr=subprocess.STDOUT)
     try:
         wait_ready(url+s['ready_path'], process, s['ready_seconds'])
-        env = {**os.environ, **s['env'], s['url_env']: url}
+        env = {**os.environ, **s['env'], **db, s['url_env']: url}
         try:
             tests = subprocess.run(s['tests'], env=env, timeout=s['test_seconds']).returncode
         except subprocess.TimeoutExpired:
