@@ -111,7 +111,9 @@ def summary_note(text):
         with open(os.environ['GITHUB_STEP_SUMMARY'], 'a', encoding='utf-8') as out:
             out.write(text + '\n')
 
-def draft_review(context, stage, round_no):
+BEFORE_PR = 'This is a self-check of a draft before its PR opens; no owner rulings exist yet. '
+
+def draft_review(context, stage, round_no, situation=BEFORE_PR):
     """Run the stage's reviewers on a draft. Return their blocking reports as text, '' when none block.
 
     A reviewer that leaves no report does not hold the draft back: the PR review runs it again."""
@@ -120,8 +122,7 @@ def draft_review(context, stage, round_no):
         log_untrusted('self-check skipped', stop)
         return ''
     schema = summarize_reviews.model_schema()
-    context += ('This is a self-check of a draft before its PR opens; no owner rulings exist yet. '
-                'Report as the harness:review-report skill says. ')
+    context += situation + 'Report as the harness:review-report skill says. '
     blocking, rows = [], []
     for role, options in summarize_reviews.load_reviewers(stage):
         if role in NO_SELF_CHECK:
