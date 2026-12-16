@@ -1,0 +1,114 @@
+"""Before a proposal is published, the stage's reviewers read the draft and the author revises it once if one blocks."""
+import os, subprocess, sys, tempfile, unittest
+from pathlib import Path
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / 'plugins/harness/automation'))
+sys.path.insert(0, str(ROOT / 'tests'))
+import stage
+from test_reviews import finding, report, write_product
+
+CHANGE = 'CT-001-status'
+
+class SelfCheckTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        home = os.getcwd()
+        self.addCleanup(os.chdir, home)  # runs before tmp.cleanup, which Windows needs
+        os.chdir(tmp.name)
+        env = mock.patch.dict(os.environ, {'HARNESS_CHANGE_PREFIX': 'CT', 'HARNESS_SELF_CHECK_ROUNDS': '1',
+                                           'HARNESS_BUILD_INSTRUCTIONS': 'Edit only app/.'})
+        env.start()
+        self.addCleanup(env.stop)
+        os.environ.pop('GITHUB_STEP_SUMMARY', None)
+        write_product()
+        Path('intent', CHANGE).mkdir(parents=True)
+        Path('intent', CHANGE, 'intent.md').write_text('# Intent\n', encoding='utf-8')
+        self.calls = []
+        self.verdicts = {}   # role -> list of reports to return, in order
+        self.drafts = []     # designer documents to return, in order
+        self.seen_drafts = []
+
+    def ask(self, role, prompt, schema=None, extra_skills=(), options=None):
+        self.calls.append((role, prompt))
+        if stage.SELF_CHECK.joinpath('document.md').is_file():
+            self.seen_drafts.append(stage.SELF_CHECK.joinpath('document.md').read_text(encoding='utf-8'))
+        if role == 'researcher':
+            return 'notes'
+        if role in ('designer', 'planner'):
+            return {'document': self.drafts.pop(0)}
+        if role == 'implementer':
+            Path('app').mkdir(exist_ok=True)
+            Path('app', 'main.py').write_text(f'print({len(self.calls)})\n', encoding='utf-8')
+            return 'done'
+        queue = self.verdicts.get(role)
+        return queue.pop(0) if queue else report()
+
+    def run_stage(self, name):
+        with mock.patch.object(stage, 'ask', self.ask), mock.patch.object(stage, 'log_untrusted', lambda *a: None):
+            stage.main(name, CHANGE)
+
+    def roles(self):
+        return [r for r, _ in self.calls]
+
+    def test_a_clean_draft_is_published_as_written(self):
+        self.drafts = ['# Spec\nfirst']
+        self.run_stage('design')
+        spec_roster = [r for r, _ in stage.summarize_reviews.load_reviewers('spec')]
+        self.assertEqual(self.roles(), ['researcher', 'designer'] + spec_roster)
+        self.assertEqual(Path('intent', CHANGE, 'spec.md').read_text(encoding='utf-8'), '# Spec\nfirst\n')
+        self.assertIn('# Spec\nfirst\n', self.seen_drafts)
+        self.assertFalse(stage.SELF_CHECK.exists())
+
+    def test_a_blocking_reviewer_gets_one_revision(self):
+        self.drafts = ['# Spec\nfirst', '# Spec\nrevised']
+        self.verdicts['principal-reviewer'] = [report('block', [finding('blocking', title='No index on audit')])]
+        self.run_stage('design')
+        designer = [p for r, p in self.calls if r == 'designer']
+        self.assertEqual(len(designer), 2)
+        self.assertIn('No index on audit', designer[1])
+        self.assertIn('do not decide it', designer[1])
+        self.assertEqual(Path('intent', CHANGE, 'spec.md').read_text(encoding='utf-8'), '# Spec\nrevised\n')
+        self.assertFalse(stage.SELF_CHECK.exists())
+
+    def test_the_plan_is_checked_by_the_plan_roster(self):
+        Path('intent', CHANGE, 'spec.md').write_text('# Spec\n', encoding='utf-8')
+        self.drafts = ['# Plan\none']
+        self.run_stage('plan')
+        reviewers = [r for r in self.roles() if r.endswith('reviewer')]
+        self.assertEqual(reviewers, [r for r, _ in stage.summarize_reviews.load_reviewers('plan')])
+        self.assertTrue(all('Stage: plan.' in p for r, p in self.calls if r.endswith('reviewer')))
+
+    def test_a_revision_without_a_title_keeps_the_previous_draft(self):
+        self.drafts = ['# Spec\nfirst', 'Sure, here is the spec']
+        self.verdicts['ethics-reviewer'] = [report('block', [finding('blocking')])]
+        self.run_stage('design')
+        self.assertEqual(Path('intent', CHANGE, 'spec.md').read_text(encoding='utf-8'), '# Spec\nfirst\n')
+
+    def test_zero_rounds_turns_it_off_and_bad_values_stop(self):
+        os.environ['HARNESS_SELF_CHECK_ROUNDS'] = '0'
+        self.drafts = ['# Spec\nfirst']
+        self.run_stage('design')
+        self.assertEqual(self.roles(), ['researcher', 'designer'])
+        for value in ('4', '-1', 'two', ''):
+            with self.subTest(value=value):
+                os.environ['HARNESS_SELF_CHECK_ROUNDS'] = value
+                with self.assertRaises(SystemExit):
+                    stage.self_check_rounds()
+
+    def test_a_build_is_checked_without_the_verifier_and_revised_in_place(self):
+        subprocess.run(['git', 'init', '-q'], check=True)
+        self.verdicts['reviewer'] = [report('block', [finding('blocking', title='Unescaped output')])]
+        self.run_stage('build')
+        roles = self.roles()
+        self.assertNotIn('verifier', roles)
+        self.assertEqual(roles.count('implementer'), 2)
+        self.assertIn('Unescaped output', [p for r, p in self.calls if r == 'implementer'][1])
+        self.assertFalse(stage.SELF_CHECK.exists())
+        staged = subprocess.run(['git', 'diff', '--cached', '--name-only'], check=True, text=True, stdout=subprocess.PIPE).stdout
+        self.assertNotIn('.self-check', staged)
+
+if __name__ == '__main__':
+    unittest.main()
