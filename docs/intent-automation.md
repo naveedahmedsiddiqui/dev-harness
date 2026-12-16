@@ -12,21 +12,22 @@ Use a protected main branch. A human approves a PR, then GitHub merges the first
 | First intent.md merges | researcher followed by designer, with research passed into design | Spec PR |
 | First spec.md merges | planner | Plan PR |
 | First plan.md merges | implementer | Code and tests PR |
-| A PR that adds one intent.md, spec.md or plan.md opens or changes | harness:ethics-reviewer, then harness:principal-reviewer, in the assess job | Pass or fail in the required assess check, with a summary table and both reports in the run summary and PR comments |
-| Implementation PR opens, reopens or changes | The project's test command, then verifier, reviewer, harness:ethics-reviewer and harness:principal-reviewer in fresh sessions | Pass or fail in the required assess check, with a summary table and the reports in the run summary and PR comments |
+| A PR that adds one intent.md, spec.md or plan.md opens or changes | harness:ethics-reviewer, then harness:principal-reviewer, then for a spec or plan harness:data-model-reviewer, in the assess job | Pass or fail in the required assess check, with a summary table and the reports in the run summary and PR comments |
+| Implementation PR opens, reopens or changes | The project's test command, then verifier, reviewer, harness:ethics-reviewer, harness:principal-reviewer and harness:data-model-reviewer in fresh sessions | Pass or fail in the required assess check, with a summary table and the reports in the run summary and PR comments |
 
-All eight roles are plugin agents. They use shared skills as `harness:<skill>`, and two skills that **each project must supply** in `.claude/skills/`: `brand` (product name, vocabulary, wording rules) and `security` (the project's own security limits, on top of harness:security-standards). Short files are fine. CI stops if one is missing. The desktop skips a missing skill without a warning.
+All nine roles are plugin agents. They use shared skills as `harness:<skill>`, and two skills that **each project must supply** in `.claude/skills/`: `brand` (product name, vocabulary, wording rules) and `security` (the project's own security limits, on top of harness:security-standards). Short files are fine. CI stops if one is missing. The desktop skips a missing skill without a warning.
 
 | Role | Skills |
 |---|---|
 | researcher | harness:security-standards, security, harness:ui-standards |
-| designer | brand, harness:ui-standards, harness:security-standards, security, harness:compliance, harness:ethics, harness:product-need, harness:architecture, harness:delivery-operations |
-| planner | harness:security-standards, security, harness:compliance, harness:ethics, harness:architecture, harness:data-performance, harness:delivery-operations |
-| implementer | brand, harness:ui-standards, harness:security-standards, security, harness:ethics, harness:data-performance, harness:delivery-operations |
+| designer | brand, harness:ui-standards, harness:security-standards, security, harness:compliance, harness:ethics, harness:product-need, harness:architecture, harness:data-model, harness:delivery-operations |
+| planner | harness:security-standards, security, harness:compliance, harness:ethics, harness:architecture, harness:data-model, harness:data-performance, harness:delivery-operations |
+| implementer | brand, harness:ui-standards, harness:security-standards, security, harness:ethics, harness:data-model, harness:data-performance, harness:delivery-operations |
 | verifier | harness:ui-standards, harness:compliance, harness:review-report |
 | reviewer | harness:security-standards, security, harness:compliance, harness:review-report |
 | ethics-reviewer | harness:ethics, harness:review-report |
 | principal-reviewer | harness:product-need, harness:architecture, harness:data-performance, harness:delivery-operations, applying the sections for the stage, and harness:review-report |
+| data-model-reviewer | harness:data-model (entity coverage, schema fit, columns, types, constraints, keys and relations, at the detail for the stage), harness:data-performance for the indexes the model needs, and harness:review-report |
 
 Don't give a project skill the same name as a harness skill. The agents also read the project's `CLAUDE.md` for its layout and commands, and the reviewer reads its `REVIEW.md`.
 

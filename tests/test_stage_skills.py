@@ -33,6 +33,15 @@ class StageSkillTests(unittest.TestCase):
         for name in ('product-need', 'architecture', 'data-performance', 'delivery-operations'):
             self.assertIn(skill(name), text)
 
+    def test_data_model_rules_reach_the_reviewer_and_the_authors(self):
+        rules = skill('data-model')
+        self.assertIn(rules, stage.skills_text('data-model-reviewer'))
+        self.project_skill('brand', 'PROJECT BRAND RULES')
+        self.project_skill('security', 'PROJECT SECURITY RULES')
+        for role in ('designer', 'planner', 'implementer'):
+            with self.subTest(role=role):
+                self.assertIn(rules, stage.skills_text(role))
+
     def test_plugin_agents_need_the_project_skills(self):
         with self.assertRaises(SystemExit):
             stage.skills_text('designer')
