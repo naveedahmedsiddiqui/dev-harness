@@ -44,6 +44,10 @@ on:
         description: 'Environment holding SDLC_APP_PRIVATE_KEY'
         type: string
         default: sdlc-publisher
+      self-check-rounds:
+        description: 'Rounds of reviewer self-check and revision before a proposal is published: 0 to 3, 0 turns it off'
+        type: string
+        default: '1'
       harness-repository:
         type: string
         default: naveedahmedsiddiqui/dev-harness
@@ -94,7 +98,8 @@ jobs:
     needs: route
     if: needs.route.outputs.rows != '[]'
     runs-on: ubuntu-latest
-    timeout-minutes: 35
+    # Room for the author, the self-check reviewers and one revision.
+    timeout-minutes: 75
     strategy:
       fail-fast: false
       matrix:
@@ -124,6 +129,9 @@ jobs:
           STAGE: ${{ matrix.stage }}
           CHANGE: ${{ matrix.change }}
           HARNESS_BUILD_INSTRUCTIONS: ${{ inputs.build-instructions }}
+          # The self-check reads the product intent to choose the ethics checks.
+          HARNESS_CHANGE_PREFIX: ${{ inputs.change-prefix }}
+          HARNESS_SELF_CHECK_ROUNDS: ${{ inputs.self-check-rounds }}
         run: |
           if [[ -z "$CLAUDE_CODE_OAUTH_TOKEN" ]]; then
             echo "::error::CLAUDE_CODE_OAUTH_TOKEN is empty. Save it as a repository secret, and use secrets: inherit in the project's intent-flow.yml."
