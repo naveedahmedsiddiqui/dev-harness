@@ -39,6 +39,10 @@ on:
         description: 'Most threads to answer per PR in one run'
         type: number
         default: 10
+      self-check-rounds:
+        description: 'Rounds of reviewer self-check and revision on the fixes before they are pushed: 0 to 3, 0 turns it off'
+        type: string
+        default: '1'
       commit-name:
         description: 'Author name for fix commits'
         type: string
@@ -160,6 +164,7 @@ jobs:
           HARNESS_BUILD_PATHS: ${{ inputs.build-paths }}
           HARNESS_BUILD_EXCLUDED_SUFFIXES: ${{ inputs.build-excluded-suffixes }}
           HARNESS_BUILD_INSTRUCTIONS: ${{ inputs.build-instructions }}
+          HARNESS_SELF_CHECK_ROUNDS: ${{ inputs.self-check-rounds }}
         run: |
           if [[ -z "$CLAUDE_CODE_OAUTH_TOKEN" ]]; then
             echo "::error::CLAUDE_CODE_OAUTH_TOKEN is empty. Save it as a repository secret, and use secrets: inherit in the project's address-comments.yml."

@@ -133,12 +133,18 @@ class RepoBase(Base):
         file.write_text(json.dumps(job), encoding='utf-8')
         return job, file
 
-    def answer(self, file, ask):
+    def answer(self, file, ask, rounds='0', review=None):
         calls = []
         def fake(role, prompt, schema=None, extra=()):
             calls.append((role, prompt))
             return ask(role)
-        with mock.patch.object(address, 'ask', fake), mock.patch.dict(os.environ, {'TRUSTED_REF': self.base}):
+        self.reviews = reviews = []
+        def draft_review(context, stage, round_no, situation):
+            reviews.append((stage, round_no, situation, sorted(p.name for p in address.SELF_CHECK.iterdir())))
+            return review(round_no) if review else ''
+        with mock.patch.object(address, 'ask', fake), mock.patch.object(address, 'draft_review', draft_review), \
+             mock.patch.object(address, 'log_untrusted', lambda *a: None), \
+             mock.patch.dict(os.environ, {'TRUSTED_REF': self.base, 'HARNESS_SELF_CHECK_ROUNDS': rounds}):
             self.quiet(address.main, str(file), str(self.dir/'out'))
         self.calls = calls
         result = json.loads((self.dir/'out/answers.json').read_text(encoding='utf-8'))
@@ -239,6 +245,83 @@ class AnswerTests(RepoBase):
         def ask(role):
             sys.exit('broken')
         self.assertEqual(self.answer(file, ask), ([], ''))
+
+class SelfCheckTests(RepoBase):
+    """After the fixes are made, the stage's reviewers read them; a block gets one revision per round."""
+    def doc_job(self):
+        self.write(INTENT, '# CT-009\nOwner: @owner\nStatus: draft\n\nOld text.\n')
+        self.commit()
+        _, file = self.job(thread(said(1), path=INTENT), kind='gate', change='CT-009-x', doc='intent')
+        return file
+
+    def test_a_blocked_document_fix_is_revised_before_it_is_pushed(self):
+        def ask(role):
+            if self.reviews:
+                return {'edits': [{'old_text': 'New text.', 'new_text': 'Newer text.'}]}
+            return {'answers': [given(edits=[{'old_text': 'Old text.', 'new_text': 'New text.'}])]}
+        answers, patch = self.answer(self.doc_job(), ask, rounds='1', review=lambda n: 'blocking: say newer')
+        self.assertTrue(answers[0]['fixed'])
+        self.assertIn('+Newer text.', patch)
+        self.assertNotIn('.self-check', patch)
+        self.assertFalse(address.SELF_CHECK.exists())
+        self.assertEqual(self.reviews, [('intent', 1, address.FIXES_SITUATION, ['document.md', 'fix.diff'])])
+        self.assertEqual([r for r, _ in self.calls], ['principal-reviewer', 'principal-reviewer'])
+        self.assertIn('blocking: say newer', self.calls[1][1])
+
+    def test_a_clean_fix_is_pushed_as_made(self):
+        answers, patch = self.answer(self.doc_job(), lambda role: {'answers': [given(edits=[{'old_text': 'Old text.', 'new_text': 'New text.'}])]},
+                                     rounds='1')
+        self.assertIn('+New text.', patch)
+        self.assertEqual((len(self.reviews), [r for r, _ in self.calls]), (1, ['principal-reviewer']))
+
+    def test_a_revision_that_does_not_apply_keeps_the_fix(self):
+        def ask(role):
+            if self.reviews:
+                return {'edits': [{'old_text': 'Missing.', 'new_text': 'x'}]}
+            return {'answers': [given(edits=[{'old_text': 'Old text.', 'new_text': 'New text.'}])]}
+        answers, patch = self.answer(self.doc_job(), ask, rounds='3', review=lambda n: 'blocking')
+        self.assertTrue(answers[0]['fixed'])
+        self.assertIn('+New text.', patch)
+        self.assertEqual(len(self.reviews), 1)
+
+    def code_job(self):
+        self.write('app/page.html', 'one\nthree\n')
+        self.commit()
+        _, file = self.job(thread(said(1)))
+        return file
+
+    def implementer(self, revise):
+        def ask(role):
+            if role != 'implementer':
+                return {'answers': [given(instructions='Say four.')]}
+            if self.reviews:
+                revise()
+                return 'revised'
+            self.write('app/page.html', 'one\nfour\n')
+            return {'results': [{'thread': 1, 'done': True, 'summary': 'Did it.'}]}
+        return ask
+
+    def test_a_blocked_code_fix_is_revised_by_the_implementer(self):
+        answers, patch = self.answer(self.code_job(), self.implementer(lambda: self.write('app/page.html', 'one\nfour!\n')),
+                                     rounds='2', review=lambda n: 'blocking' if n == 1 else '')
+        self.assertTrue(answers[0]['fixed'])
+        self.assertIn('+four!', patch)
+        self.assertEqual([r for r, _ in self.calls], ['principal-reviewer', 'implementer', 'implementer'])
+        self.assertEqual([(s, n, files) for s, n, _, files in self.reviews], [('build', 1, ['change.diff', 'fix.diff']), ('build', 2, ['change.diff', 'fix.diff'])])
+        self.assertIn('Edit only app or tests.', self.calls[2][1])
+
+    def test_a_revision_outside_the_allowed_files_drops_the_whole_fix(self):
+        answers, patch = self.answer(self.code_job(), self.implementer(lambda: self.write('README.md', 'changed\n')),
+                                     rounds='1', review=lambda n: 'blocking')
+        self.assertEqual((answers[0]['fixed'], patch), (False, ''))
+        self.assertIn('README.md', answers[0]['note'])
+
+    def test_no_self_check_when_it_is_off_or_nothing_was_fixed(self):
+        self.answer(self.doc_job(), lambda role: {'answers': [given(edits=[{'old_text': 'Old text.', 'new_text': 'New text.'}])]}, rounds='0')
+        self.assertEqual(self.reviews, [])
+        self.git('reset', '-q', '--hard', self.base)
+        self.answer(self.doc_job(), lambda role: {'answers': [given(action='explain')]}, rounds='1')
+        self.assertEqual(self.reviews, [])
 
 class PublishTests(RepoBase):
     def setUp(self):
