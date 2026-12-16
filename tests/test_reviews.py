@@ -80,6 +80,12 @@ class RosterTests(Base):
                 self.assertEqual(agent, 'harness:' + persona)
                 self.assertIn('harness:review-report', path.read_text(encoding='utf-8'))
 
+    def test_data_model_reviewer_reviews_specs_plans_and_builds(self):
+        for name in ('spec', 'plan', 'build'):
+            self.assertIn('data-model-reviewer', sr.load_roster(name))
+        for name in ('product', 'intent'):
+            self.assertNotIn('data-model-reviewer', sr.load_roster(name))
+
     def test_project_replaces_only_the_stages_it_lists(self):
         plan = sr.load_roster('plan')
         self.override({'intent': ['ethics-reviewer']})

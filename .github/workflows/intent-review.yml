@@ -108,8 +108,9 @@ jobs:
           if-no-files-found: error
           overwrite: true
 
-  # Required check. Build PRs: verifier, reviewer, ethics-reviewer, principal-reviewer.
-  # PRs adding one intent, spec or plan: ethics-reviewer and principal-reviewer.
+  # Required check. Build PRs: verifier, reviewer, ethics-reviewer, principal-reviewer,
+  # data-model-reviewer. PRs adding one intent: ethics-reviewer and principal-reviewer;
+  # one spec or plan: those two and data-model-reviewer.
   # config/roster.json lists them. A project can override it in .claude/harness/roster.json,
   # which is read from the base branch, so a PR cannot drop its own reviewers.
   # Fails closed when the PR cannot be classified or a reviewer on the roster has no report.
