@@ -20,7 +20,7 @@ All nine roles are plugin agents. They use shared skills as `harness:<skill>`, a
 | Role | Skills |
 |---|---|
 | researcher | harness:security-standards, security, harness:ui-standards |
-| designer | brand, harness:ui-standards, harness:security-standards, security, harness:compliance, harness:ethics, harness:product-need, harness:architecture, harness:data-model, harness:delivery-operations |
+| designer | brand, harness:ui-standards, harness:security-standards, security, harness:compliance, harness:ethics, harness:product-need, harness:architecture, harness:data-model, harness:data-performance, harness:delivery-operations |
 | planner | harness:security-standards, security, harness:compliance, harness:ethics, harness:architecture, harness:data-model, harness:data-performance, harness:delivery-operations |
 | implementer | brand, harness:ui-standards, harness:security-standards, security, harness:ethics, harness:data-model, harness:data-performance, harness:delivery-operations |
 | verifier | harness:ui-standards, harness:compliance, harness:review-report |
