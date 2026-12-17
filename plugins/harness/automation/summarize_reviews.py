@@ -25,20 +25,28 @@ OPTIONAL_FIELDS = ('proposed', 'ruling', 'check')  # may be missing or empty
 RULING_URL = re.compile(r'https://[A-Za-z0-9.-]+/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/pull/[0-9]+#issuecomment-[0-9]+')
 
 def reviewer(entry, stage):
-    """(name, options) from a roster entry: a name, or {"role", "model", "effort", "budget_usd"}."""
+    """(name, options) from a roster entry: a name, or {"role", "model", "effort", "budget_usd", "verify"}.
+
+    verify: the options for the self-check's verify-only rounds, {"model", "effort", "budget_usd"}."""
     bad = (f'Each {stage} roster entry must be a reviewer name, or {{"role": name}} with optional "model", '
-           f'"effort" ({", ".join(EFFORTS)}) and "budget_usd" (over 0, at most 50).')
+           f'"effort" ({", ".join(EFFORTS)}), "budget_usd" (over 0, at most 50) and "verify" '
+           '(an object with the same three, for verify-only rounds).')
     if isinstance(entry, str):
         entry = {'role': entry}
-    if not isinstance(entry, dict) or set(entry) - {'role', 'model', 'effort', 'budget_usd'}:
+    if not isinstance(entry, dict) or set(entry) - {'role', 'model', 'effort', 'budget_usd', 'verify'}:
         sys.exit(bad)
+    verify = entry.get('verify')
+    if verify is not None:
+        if not isinstance(verify, dict) or 'role' in verify or 'verify' in verify:
+            sys.exit(bad)
+        verify = reviewer({'role': entry.get('role'), **verify}, stage)[1]
     name, model, effort, budget = entry.get('role'), entry.get('model'), entry.get('effort'), entry.get('budget_usd')
     if (not isinstance(name, str) or not re.fullmatch(r'[a-z]+(?:-[a-z]+)*', name) or name == 'summary'
             or (model is not None and not (isinstance(model, str) and re.fullmatch(r'[a-z0-9][a-z0-9.\[\]-]*', model)))
             or (effort is not None and effort not in EFFORTS)
             or (budget is not None and not (isinstance(budget, (int, float)) and not isinstance(budget, bool) and 0 < budget <= 50))):
         sys.exit(bad)
-    return name, {k: v for k, v in (('model', model), ('effort', effort), ('budget_usd', budget)) if v is not None}
+    return name, {k: v for k, v in (('model', model), ('effort', effort), ('budget_usd', budget), ('verify', verify)) if v is not None}
 
 def load_reviewers(stage):
     """Return [(name, options)] for the stage. A project may replace the list for any stage."""

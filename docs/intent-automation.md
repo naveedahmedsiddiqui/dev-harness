@@ -35,7 +35,15 @@ The CLI selects each role with --agent, so it runs as the active agent for that 
 
 ## Self-check before a PR opens
 
-Before a spec, plan or build proposal is published, the reviewers on its stage's roster read the draft (all but the verifier, which needs CI evidence). If any of them blocks, the author gets their reports and revises the draft once, then the proposal is published. Questions that need an owner decision go into the decisions ledger as open decisions, not decided (see "Decisions ledger"). The PR review still runs in full; the self-check only means fewer findings reach it. Each round costs one run of each reviewer plus one revision, so a stage uses about two to three times the Claude budget it did. Set the `self-check-rounds` input to 0 to turn it off, or up to 3. The comment-answering workflow does the same with its fixes: after it applies them, the stage's reviewers read the fixed document or code, and if one blocks, the document's owner (by exact replacements) or the implementer revises before the fixes are pushed; a revision is held to the same files as the fixes. `address-comments.yml` has its own `self-check-rounds` input, default 1. The job summary shows each round's verdicts and the job log shows the reports. The self-check reads the ledger, so the rulings recorded there already count; rulings posted as PR comments come later, and only the PR review reads those.
+Before a spec, plan or build proposal is published, the reviewers on its stage's roster read the draft (all but the verifier, which needs CI evidence), in bounded rounds:
+
+- **Round 1 is a full review,** as in CI: each reviewer reads the earlier reports, the decisions ledger and the writer's check table.
+- **The writer fixes blockers only,** as exact replacements in the document (the implementer edits the code in place). Advisories are not sent back: they go to the PR body. New owner questions go to the ledger as open decisions.
+- **Rounds 2 and later only verify.** Each reviewer with open blockers gets them and the diff of the changes, answers fixed or not for each, and may raise a new finding only for the changed lines. These rounds run on the roster entry's `verify` options (Sonnet at medium effort by default); when that leaves no valid answer, the reviewer's own model tries once more.
+- **It stops** when no blocker is open, when a revision changes nothing, or when a verify round finds nothing fixed.
+- **The findings are saved** with the proposal as `intent/<change>/review/<spec|plan|build>-findings.json`: each finding with its check ID, status (open, fixed or advisory) and rounds. The PR body lists what is still open, the advisories and the owner questions.
+
+Set the `self-check-rounds` input to 0 to turn it off, or up to 3; the default is 2, a full review and one verify round. The comment-answering workflow checks its fixes with a full review each round: after it applies them, the stage's reviewers read the fixed document or code, and if one blocks, the document's owner (by exact replacements) or the implementer revises before the fixes are pushed; a revision is held to the same files as the fixes. `address-comments.yml` has its own `self-check-rounds` input, default 1. The job summary shows each round, and the job log shows the reports.
 
 ## Calling the workflows
 
