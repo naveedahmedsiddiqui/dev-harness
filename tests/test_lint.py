@@ -88,6 +88,13 @@ class SpecLint(Folder):
         self.assertNotIn('entity claims', text)
         self.assertIn('NEW_THING is not in the release contract', text)
 
+    def test_an_entity_in_the_erd_counts(self):
+        self.config({'entities': ['payment', 'ledger_entry']})
+        text = SPEC.replace('The setting', '```mermaid\nerDiagram\n    PAYMENT ||--o{ CLAIMS : pays\n```\n\nThe setting')
+        found = '\n'.join(spec_lint.lint('spec', text, CHANGE, []))
+        self.assertNotIn('entity payment ', found)
+        self.assertIn('entity ledger_entry ', found)
+
     def test_a_ledger_decision_that_names_a_setting_allows_it(self):
         self.config({'settings': {'contract': 'CLAUDE.md'}})
         Path('CLAUDE.md').write_text('', encoding='utf-8')
