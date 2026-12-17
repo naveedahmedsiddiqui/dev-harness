@@ -42,6 +42,10 @@
               "advisory"
             ]
           },
+          "check": {
+            "type": "string",
+            "description": "The ID of the check this finding fails, such as DM-6 or ET-1, from your skills; or a ledger decision ID such as D7 when the draft decides it while open or goes against its ruling. Empty only for an advisory point no check covers."
+          },
           "title": {
             "type": "string",
             "minLength": 1,
@@ -73,6 +77,7 @@
         },
         "required": [
           "severity",
+          "check",
           "title",
           "location",
           "detail",

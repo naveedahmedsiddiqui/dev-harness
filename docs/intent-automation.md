@@ -125,6 +125,13 @@ Each change keeps its owner questions in `intent/<change>/decisions.json`:
 - **Reviewers read the ledger** as data. A question only the owner can settle goes in their report's `decisions_needed`, not in a blocking finding. They block only when a draft decides an open question, or goes against a ruling.
 - **The "Owner decisions" check** (job `decisions` in intent-review.yml) fails while a decision the change depends on is open: every open decision in the PR's ledger, and each open decision in the product ledger (`intent/<PREFIX>-000-<name>/decisions.json`) whose `changes` lists the change. Make it a required check. It runs no model. Locally: `python3 <harness>/plugins/harness/automation/decisions.py check <change>`.
 
+## Check IDs
+
+Each review skill is a numbered list of checks: ET (ethics), AR (architecture), DM (data model), DP (data performance), DO (delivery and operations), PN (product need), PR (principal: scope traced to the intent, open decisions left open, acceptance cases), SEC (security standards), UI (UI standards) and CO (compliance). Each check says when it blocks and how to verify it. The reasoning behind them is in each skill's `reference.md`, which only reviewers get. A project's own skills may add checks in the same form, `- **XX-1 Name.** Blocks: ... Verify: ...`.
+
+- **Writers** return a check table with the spec or plan: for each check, where the document meets it or why it does not apply. The job summary shows it, and the self-check reviewers read it as claims to verify.
+- **Reviewers** put the check ID in each finding's `check`. A blocking finding that names no check the reviewer was given (or a ledger decision ID) counts as advisory. The summary lists these under "Proposed new checks"; to make one block in future, add it to a skill.
+
 ## Models and effort
 
 `config/writers.json` sets the model and effort of each writer: designer, planner and implementer run on Opus at high effort. Each roster entry sets its reviewer's: Opus at medium effort. A project may override either in `.claude/harness/writers.json` (roles researcher, designer, planner, implementer) or `.claude/harness/roster.json`, with `model`, `effort` (low to max) and `budget_usd`. An unset option keeps Claude Code's default.

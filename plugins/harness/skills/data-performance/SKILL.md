@@ -4,14 +4,9 @@ description: Use when writing or reviewing a plan or code. Algorithmic cost, que
 ---
 # Data and performance review
 
-## Code
+Size for growth: do not assume low usage stays low. Each check has an ID. Writers return a check table naming, for each check that applies, where the document or code meets it, or why it does not apply. Reviewers cite the ID in every finding; a blocking finding with no ID of a check the reviewer was given becomes advisory, as a proposed new check. Reviewers also get reference.md, the reasoning behind each check; apply it when a check needs judgment.
 
-Avoid nested loops unless they are necessary. Keep runtime linear or O(log n) in the input size, using indexes, maps or sets instead of repeated scans. Do not assume low usage stays low: size for growth. Blocking: quadratic or worse work over unbounded or user-controlled input on a request path, with no stated bound.
-
-## Queries
-
-Write queries optimised from the start, with the indexes they need named and created in the same change. Check every changed query against existing indexes. Changing column order, parameter count or predicate shape can stop a query from using an index. When that happens, fix the query or add the index. Blocking: a new or changed query on a large or growing table with no supporting index, or a change that silently loses an existing index.
-
-## Database changes
-
-Keep schema changes backward compatible so the application and database can roll out on separate cadences. Use expand then migrate then contract: add before use, and remove only after no deployed version reads it. Call out explicitly any operation that can lock or rewrite a table, such as adding a non-null column with a default on some engines, building an index without a concurrent option, or changing a column type, together with its mitigation. Blocking: a breaking schema change shipped with the code that needs it, or a locking operation not called out.
+- **DP-1 Algorithmic cost.** Blocks: quadratic or worse work over unbounded or user-controlled input on a request path, with no stated bound. Verify: loops over input; prefer maps, sets and indexes.
+- **DP-2 Queries have their indexes.** Blocks: a new or changed query on a large or growing table with no supporting index, or a change that silently loses an existing index. Verify: each query against the indexes, created in the same change.
+- **DP-3 Backward-compatible schema changes.** Blocks: a breaking schema change shipped with the code that needs it; use expand, migrate, contract. Verify: old and new code both work against each migration step.
+- **DP-4 Locking operations called out.** Blocks: an operation that can lock or rewrite a table (non-null column with default on some engines, non-concurrent index build, column type change) not called out with its mitigation. Verify: each migration statement.

@@ -4,32 +4,24 @@ description: Use when capturing an intent, writing or reviewing a spec or plan, 
 ---
 # Ethics
 
-The project must not build, enable, promote, track or support anything prohibited below. Judge what the change makes possible, not only the words it uses. A neutral mention is not a violation, for example this policy itself or a rule that rejects prohibited content.
+The project must not build, enable, promote, track or support anything prohibited below. Judge what the change makes possible, not only the words it uses; a neutral mention, such as a rule that rejects prohibited content, is not a violation. Apply only the prohibited-item checks the prompt names for the product's category; the software-ethics checks always apply. Each check has an ID. Writers return a check table naming, for each check that applies, where the document or code meets it, or why it does not apply. Reviewers cite the ID in every finding; a blocking finding with no ID of a check the reviewer was given becomes advisory, as a proposed new check. Reviewers also get reference.md, the reasoning behind each check; apply it when a check needs judgment.
 
-## Prohibited (blocking)
+## Prohibited items
 
-1. **Interest (riba).** Calculating, charging, paying, accruing, displaying, forecasting, reconciling or tracking interest. This includes late-payment interest, interest-bearing loans or credit, APR, compounding, interest-bearing deferred payment, and interest disguised as a "fee" that grows with time or amount owed.
-2. **Pornography and indecency.** Sexual or nude content, sexualised imagery or copy, adult or dating/hook-up features, and indecent advertising or links.
-3. **Addictive or distracting design.** Features meant to maximise time-on-app or compulsive return rather than serve the user's task: infinite scroll, autoplay, streaks, variable or random rewards, engagement-bait notifications, leaderboards or gamification for its own sake, artificial urgency, and games or entertainment that pull people away from their obligations.
-4. **Alcohol and intoxicants.** Selling, promoting, delivering, recommending or tracking alcohol or other intoxicants.
-5. **Gambling and games of chance (maysir).** Betting, lotteries, paid raffles, loot boxes, wagering, prediction markets and chance-based prizes that require payment or stake.
+- **ET-1 Interest (riba).** Blocks: anything that calculates, charges, pays, accrues, displays, forecasts, reconciles or tracks interest, including late-payment interest, interest-bearing credit or deferred payment, APR, compounding, or a "fee" that grows with time or amount owed. Verify: every amount, rate, fee and schedule the change adds; a fixed, disclosed service charge is permitted.
+- **ET-2 Pornography and indecency.** Blocks: sexual or nude content, sexualised imagery or copy, adult or dating features, indecent advertising or links. Verify: copy, images, links, categories and user-content rules.
+- **ET-3 Addictive or distracting design.** Blocks: a feature meant to maximise time-on-app or compulsive return: infinite scroll, autoplay, streaks, variable or random rewards, engagement-bait notifications, gamification for its own sake, artificial urgency. Verify: every notification, feed, reward and timer serves the user's task.
+- **ET-4 Alcohol and intoxicants.** Blocks: selling, promoting, delivering, recommending or tracking alcohol or other intoxicants. Verify: catalogues, categories, copy and integrations.
+- **ET-5 Gambling and games of chance (maysir).** Blocks: betting, lotteries, paid raffles, loot boxes, wagering, prediction markets, or chance-based prizes that require payment or stake. Verify: every prize, draw and random outcome.
+- **ET-6 Outside the product category.** Blocks: a change that adds something a skipped prohibited-item check covers; the product intent must be updated first. On the product intent itself: anything a skipped check covers means the category is wrong. Verify: compare what the change enables with the category's list.
 
-## Software ethics (blocking when material)
+## Software ethics
 
-Deceptive copy or dark patterns. Manipulating or exploiting vulnerable users. Unfair discrimination. Collecting, sharing or inferring personal data beyond the stated purpose. Hiding material terms from the user.
-
-## Checks by product category
-
-The product intent declares an industry category from the harness list (config/categories.json, which a project may extend). Each category lists the prohibited items that can apply to it, and the prompt names them. The software-ethics checks always apply.
-
-- **Product intent:** apply every listed check to everything the product will do. If the document describes something a skipped check covers, the category is wrong: block.
-- **Later intents, specs, plans and code:** apply only the listed checks, to what the change newly makes possible.
-- **Moving outside the category:** if a change adds something a skipped check covers, for example a paid raffle in a finance app, block and ask for the product intent to be updated first.
+- **ET-7 Deception and dark patterns.** Blocks: copy or flows that mislead, pressure or trick the user, or hide material terms. Verify: every consent, price, cancellation and confirmation step.
+- **ET-8 Vulnerable users.** Blocks: features that manipulate or exploit vulnerable users. Verify: who uses the feature and what it pushes them to do.
+- **ET-9 Unfair discrimination.** Blocks: rules, fields or defaults that treat people unfairly by a protected trait. Verify: eligibility rules, scoring and required fields.
+- **ET-10 Personal data beyond purpose.** Blocks: collecting, sharing or inferring personal data beyond the stated purpose. Verify: each personal field against the purpose the documents state; retention and sharing.
 
 ## How to decide
 
-- **Clear violation:** block. Name the category, file and line or section, and the evidence.
-- **Uncertain:** block with "needs owner ruling" and the exact question. Do not issue a religious ruling of your own. Escalate to the named owner (CODEOWNERS for the record).
-- **Owner ruling recorded:** an approved product intent, intent, spec or plan may record the owner's ruling for a specific item, or the owner may rule in a PR comment (see "Owner rulings" in harness:review-report). Accept a ruling for that item only; still check everything else.
-- Suggest a permitted alternative where one is obvious, for example a fixed, disclosed service charge instead of time-based interest, or an opt-in summary instead of engagement notifications.
-- Review the change in front of you and what it newly enables. Report pre-existing concerns as non-blocking notes.
+- **ET-11 Uncertain items go to the owner.** Blocks: never on its own: put the exact question in decisions_needed and do not issue a religious ruling. It blocks only when the draft decides it while it is open, or goes against a ruling. Verify: the ledger has the question, or a ruling covers it.
