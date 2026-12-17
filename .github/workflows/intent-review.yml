@@ -274,6 +274,11 @@ jobs:
           if [[ "$KIND" == gate ]]; then
             git show "$HEAD_SHA:intent/$CHANGE/$DOC.md" > .stage-evidence/document.md
           fi
+          # The self-check's findings file, when the proposal carries one; the reviewers verify it first.
+          review="${DOC:-build}"
+          if git cat-file -e "$HEAD_SHA:intent/$CHANGE/review/$review-findings.json" 2>/dev/null; then
+            git show "$HEAD_SHA:intent/$CHANGE/review/$review-findings.json" > .stage-evidence/findings.json
+          fi
           # The PR's copy of the change's decisions ledger, when it has one; stage.py reads it as data.
           if git cat-file -e "$HEAD_SHA:intent/$CHANGE/decisions.json" 2>/dev/null; then
             git show "$HEAD_SHA:intent/$CHANGE/decisions.json" > .stage-evidence/decisions.json
