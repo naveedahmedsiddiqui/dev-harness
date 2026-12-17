@@ -1,0 +1,17 @@
+{
+  "spec": {
+    "required_sections": [],
+    "requirement": "^#{2,4} +(R[1-9][0-9]{0,2})[.:]",
+    "acceptance": "^\\s*[-*] +\\**(A[1-9][0-9]{0,2}\\.[1-9][0-9]{0,2})\\b",
+    "schema_heading": "Schema"
+  },
+  "plan": {
+    "required_sections": [],
+    "require_sql": false
+  },
+  "entities": [],
+  "settings": {},
+  "stop": {
+    "command": ""
+  }
+}

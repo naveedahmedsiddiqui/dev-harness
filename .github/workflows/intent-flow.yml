@@ -44,6 +44,10 @@ on:
         description: 'Environment holding SDLC_APP_PRIVATE_KEY'
         type: string
         default: sdlc-publisher
+      check-command:
+        description: "Build only: the project's checks (type check, lint, tests), run after the implementer and before any reviewer; failures go back to the implementer twice. Empty skips it."
+        type: string
+        default: ''
       self-check-rounds:
         description: 'Rounds of reviewer self-check and revision before a proposal is published: 0 to 3, 0 turns it off'
         type: string
@@ -132,6 +136,7 @@ jobs:
           # The self-check reads the product intent to choose the ethics checks.
           HARNESS_CHANGE_PREFIX: ${{ inputs.change-prefix }}
           HARNESS_SELF_CHECK_ROUNDS: ${{ inputs.self-check-rounds }}
+          HARNESS_BUILD_CHECK_COMMAND: ${{ inputs.check-command }}
         run: |
           if [[ -z "$CLAUDE_CODE_OAUTH_TOKEN" ]]; then
             echo "::error::CLAUDE_CODE_OAUTH_TOKEN is empty. Save it as a repository secret, and use secrets: inherit in the project's intent-flow.yml."

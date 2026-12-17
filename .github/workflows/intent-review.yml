@@ -28,6 +28,10 @@ on:
       python-version:
         type: string
         default: '3.12'
+      postgres-version:
+        description: "Postgres image tag the Lint job applies a plan's SQL migration draft to"
+        type: string
+        default: '16'
       harness-repository:
         type: string
         default: naveedahmedsiddiqui/dev-harness
@@ -150,6 +154,69 @@ jobs:
           fi
           python3 ../harness/plugins/harness/automation/decisions.py check "$CHANGE" "$ledger"
 
+  # Deterministic checks on a spec or plan, before any reviewer: spec_lint.py with the project's
+  # .claude/harness/lint.json from the base branch, and for a plan its ```sql migration draft,
+  # linted and applied to a throwaway Postgres. Runs no model and has no secrets: the SQL is PR text.
+  lint:
+    name: Lint
+    needs: identify
+    if: needs.identify.outputs.kind == 'gate' && (needs.identify.outputs.doc == 'spec' || needs.identify.outputs.doc == 'plan')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:${{ inputs.postgres-version }}
+        env: {POSTGRES_PASSWORD: lint, POSTGRES_DB: lint}
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    defaults:
+      run: {working-directory: project}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: project
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ inputs.harness-repository }}
+          ref: ${{ inputs.harness-ref }}
+          path: harness
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with: {python-version: '${{ inputs.python-version }}'}
+      - name: Lint the document and its migration draft
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_NUM: ${{ github.event.pull_request.number }}
+          GH_TOKEN: ${{ github.token }}
+          CHANGE: ${{ needs.identify.outputs.change }}
+          DOC: ${{ needs.identify.outputs.doc }}
+          HARNESS_CHANGE_PREFIX: ${{ inputs.change-prefix }}
+          DATABASE_URL: postgresql://postgres:lint@localhost:5432/lint
+        run: |
+          gh auth setup-git
+          git fetch --no-tags origin "refs/pull/$PR_NUM/head"
+          [[ "$(git rev-parse FETCH_HEAD)" == "$HEAD_SHA" ]]
+          unset GH_TOKEN
+          lint="$RUNNER_TEMP/lint"; mkdir -p "$lint"
+          git show "$HEAD_SHA:intent/$CHANGE/$DOC.md" > "$lint/document.md"
+          if git cat-file -e "$HEAD_SHA:intent/$CHANGE/decisions.json" 2>/dev/null; then
+            git show "$HEAD_SHA:intent/$CHANGE/decisions.json" > "$lint/decisions.json"
+          fi
+          status=0
+          python3 ../harness/plugins/harness/automation/spec_lint.py "$DOC" "$CHANGE" "$lint/document.md" "$lint/decisions.json" || status=1
+          if [[ "$DOC" == plan ]]; then
+            python3 ../harness/plugins/harness/automation/sql_check.py extract "$lint/document.md" "$lint/plan.sql"
+            if [[ -s "$lint/plan.sql" ]]; then
+              python3 ../harness/plugins/harness/automation/sql_check.py lint "$lint/plan.sql" || status=1
+              python3 ../harness/plugins/harness/automation/sql_check.py apply "$lint/plan.sql" || status=1
+            fi
+          fi
+          exit $status
+
   # Required check. Build PRs: verifier, reviewer, ethics-reviewer, principal-reviewer,
   # data-model-reviewer. PRs adding one intent: ethics-reviewer and principal-reviewer;
   # one spec or plan: those two and data-model-reviewer.
@@ -157,7 +224,7 @@ jobs:
   # which is read from the base branch, so a PR cannot drop its own reviewers.
   # Fails closed when the PR cannot be classified or a reviewer on the roster has no report.
   assess:
-    needs: [identify, checks]
+    needs: [identify, checks, lint]
     if: always() && !cancelled() && (needs.identify.result != 'success' || needs.identify.outputs.change != '')
     runs-on: ubuntu-latest
     timeout-minutes: 40
@@ -229,6 +296,8 @@ jobs:
           CHANGE: ${{ needs.identify.outputs.change }}
           DOC: ${{ needs.identify.outputs.doc }}
           CHECK_RESULT: ${{ needs.checks.result }}
+          # When the deterministic checks fail, stage.py runs no reviewer.
+          LINT_RESULT: ${{ needs.lint.result }}
           EVIDENCE: .stage-evidence
           REPORTS: ${{ runner.temp }}/agent-reports
           HARNESS_CHECK_COMMAND: ${{ inputs.check-command }}
@@ -244,7 +313,6 @@ jobs:
           else
             echo "GitHub checks job result = $CHECK_RESULT" >> .stage-evidence/checks.txt
             python3 ../harness/plugins/harness/automation/stage.py review "$CHANGE"
-            test "$CHECK_RESULT" = success
           fi
       - name: Summarize the reviews against the roster
         if: always() && steps.evidence.outcome == 'success'
@@ -266,7 +334,7 @@ jobs:
   # comes from the harness and the reports are data. The caller must grant
   # pull-requests: write.
   comment:
-    needs: [identify, checks, assess]
+    needs: [identify, checks, lint, assess]
     if: always() && !cancelled() && needs.identify.outputs.change != '' && needs.identify.outputs.kind != 'invalid'
     runs-on: ubuntu-latest
     permissions: {contents: read, pull-requests: write}
