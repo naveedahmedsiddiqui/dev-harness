@@ -15,7 +15,7 @@ The rules come from config/lint.json; a project may replace any key in .claude/h
   spec.schema_heading      text in the heading of the section that defines tables
   plan.required_sections   headings the plan must have
   plan.require_sql         true: the plan must carry its migration as one or more ```sql blocks
-  entities                 names each spec must define, as `name` in backticks, such as tables from the build plan
+  entities                 names each spec must define, as `name` in backticks or in a mermaid diagram, such as the build plan's tables
   settings.contract        file listing the settings the release allows, such as CLAUDE.md
   settings.pattern         regex; group 1 is a setting name, matched in the document
   settings.context         regex; only lines it matches are searched for settings (default: lines that say "setting")
@@ -166,9 +166,11 @@ def lint(kind, text, change, ledger_entries=None, rules=None, product=()):
                     for n, r in members:
                         if len(r) > cons and re.search(r'\bFK\b|REFERENCES', r[cons]) and 'ON DELETE' not in r[cons].upper():
                             add('LINT-9', n, f'{label}, column {r[col].strip("` ")}: a foreign key with no ON DELETE.')
+        # An entity counts as named in backticks, or in a mermaid diagram (any case), such as the whole-product ERD.
+        diagrams = ' '.join(re.findall(r'^```mermaid[ \t]*\n(.*?)^```', text, re.M | re.S))
         for entity in rules.get('entities', []):
-            if f'`{entity}`' not in text:
-                add('LINT-6', 1, f'the build plan\'s entity {entity} is not defined in the spec (name it as `{entity}`, with its table or the change that creates it).')
+            if f'`{entity}`' not in text and not re.search(r'(?<![\w-])' + re.escape(entity) + r'(?![\w-])', diagrams, re.I):
+                add('LINT-6', 1, f'the build plan\'s entity {entity} is not defined in the spec (name it as `{entity}` or in the ERD, with its table or the change that creates it).')
     if kind == 'plan' and own.get('require_sql') and not re.search(r'^```sql\s*$', text, re.M):
         add('LINT-10', 1, 'the plan has no ```sql block with its migration.')
     # Decision references.
