@@ -200,6 +200,7 @@ class StopHook(Folder):
 
     def setUp(self):
         super().setUp()
+        os.environ.pop('GITHUB_ACTIONS', None)  # the hook stays off in Actions; these tests run it as a local session
         subprocess.run(['git', 'init', '-q'], check=True)
         Path('intent', CHANGE, 'spec.md').write_text('# Spec\n\n### R1. Thing\n', encoding='utf-8')
 
