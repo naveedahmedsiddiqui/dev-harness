@@ -29,6 +29,9 @@ class SelfCheckTests(unittest.TestCase):
         self.addCleanup(env.stop)
         os.environ.pop('GITHUB_STEP_SUMMARY', None)
         write_product()
+        for name in ('security', 'brand'):  # project skills the agents list
+            Path('.claude/skills', name).mkdir(parents=True)
+            Path('.claude/skills', name, 'SKILL.md').write_text(f'# {name}\n\n- **XS-1 A project check.** Blocks: x.\n', encoding='utf-8')
         Path('intent', CHANGE).mkdir(parents=True)
         Path('intent', CHANGE, 'intent.md').write_text('# Intent\n', encoding='utf-8')
         self.calls = []
@@ -69,7 +72,7 @@ class SelfCheckTests(unittest.TestCase):
 
     def test_a_blocking_reviewer_gets_one_revision(self):
         self.drafts = ['# Spec\nfirst', '# Spec\nrevised']
-        self.verdicts['principal-reviewer'] = [report('block', [finding('blocking', title='No index on audit')])]
+        self.verdicts['principal-reviewer'] = [report('block', [finding('blocking', check='DP-2', title='No index on audit')])]
         self.run_stage('design')
         designer = [p for r, p in self.calls if r == 'designer']
         self.assertEqual(len(designer), 2)
@@ -105,7 +108,7 @@ class SelfCheckTests(unittest.TestCase):
 
     def test_a_build_is_checked_without_the_verifier_and_revised_in_place(self):
         subprocess.run(['git', 'init', '-q'], check=True)
-        self.verdicts['reviewer'] = [report('block', [finding('blocking', title='Unescaped output')])]
+        self.verdicts['reviewer'] = [report('block', [finding('blocking', check='SEC-1', title='Unescaped output')])]
         self.run_stage('build')
         roles = self.roles()
         self.assertNotIn('verifier', roles)

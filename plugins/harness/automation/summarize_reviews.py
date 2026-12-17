@@ -21,7 +21,7 @@ VERDICTS = ('pass', 'concerns', 'block')        # mildest first
 SCHEMA = json.loads((CONFIG/'review-report.schema.json').read_text(encoding='utf-8'))
 TEXT_FIELDS = ('reviewed', 'no_findings_reason', 'notes')
 FINDING_FIELDS = ('severity', 'title', 'location', 'detail', 'fix')
-OPTIONAL_FIELDS = ('proposed', 'ruling')  # may be missing or empty
+OPTIONAL_FIELDS = ('proposed', 'ruling', 'check')  # may be missing or empty
 RULING_URL = re.compile(r'https://[A-Za-z0-9.-]+/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/pull/[0-9]+#issuecomment-[0-9]+')
 
 def reviewer(entry, stage):
@@ -92,12 +92,15 @@ def model_schema():
         schema['required'].remove(name)
     return schema
 
-def check_report(value, persona, stage, rulings=None):
+def check_report(value, persona, stage, rulings=None, checks=None):
     """Return the complete report, or raise ValueError. A verdict milder than its findings is raised.
 
     rulings: the URLs of the owner rulings the reviewer was given. A finding may cite only one
     of them, and a finding that cites a ruling must be advisory. None skips the URL check,
-    for a report stage.py has already checked."""
+    for a report stage.py has already checked.
+    checks: the check IDs the reviewer was given. A blocking finding that names none of them
+    becomes advisory, marked new_check: a proposed new check for the owner. None keeps the
+    findings as they are, for a report stage.py has already checked."""
     if not isinstance(value, dict):
         raise ValueError('the report is not an object')
     if value.get('persona', persona) != persona or value.get('stage', stage) != stage:
@@ -137,10 +140,21 @@ def check_report(value, persona, stage, rulings=None):
             raise ValueError('a decision needed is incomplete')
     if not findings and not needed and not value['no_findings_reason'].strip():
         raise ValueError('there are no findings and no reason why')
+    kept = []
+    for f in findings:
+        f = {**{k: f[k] for k in FINDING_FIELDS}, **{k: f.get(k, '').strip() for k in OPTIONAL_FIELDS},
+             'new_check': bool(f.get('new_check'))}
+        if checks is not None and f['severity'] == 'blocking' and f['check'] not in checks:
+            f.update(severity='advisory', new_check=True)
+        kept.append(f)
+    findings = kept
+    verdict = value['verdict']
+    if checks is not None and verdict == 'block' and not any(f['severity'] == 'blocking' for f in findings):
+        verdict = 'concerns'  # every blocker named no check the reviewer was given
     implied = 'block' if any(f['severity'] == 'blocking' for f in findings) else 'concerns' if findings else 'pass'
     return {'persona': persona, 'stage': stage, 'reviewed': value['reviewed'],
-            'verdict': max(value['verdict'], implied, key=VERDICTS.index),
-            'findings': [{**{k: f[k] for k in FINDING_FIELDS}, **{k: f.get(k, '').strip() for k in OPTIONAL_FIELDS}} for f in findings],
+            'verdict': max(verdict, implied, key=VERDICTS.index),
+            'findings': findings,
             'decisions_needed': [{'ledger_id': d['ledger_id'].strip(), 'question': d['question'].strip(),
                                   'options': [o.strip() for o in d.get('options', []) if o.strip()], 'location': d['location'].strip()} for d in needed],
             'no_findings_reason': value['no_findings_reason'], 'notes': value['notes']}
@@ -203,7 +217,9 @@ def report_markdown(report):
     if report['findings']:
         parts.append('### Findings')
         for n, f in enumerate(report['findings'], 1):
-            text = (f"**{n}. {f['title'].strip()}** ({f['severity']})\n\n"
+            label = f"{f['check']}, " if f.get('check') else ''
+            label += 'proposed new check, advisory' if f.get('new_check') else f['severity']
+            text = (f"**{n}. {f['title'].strip()}** ({label})\n\n"
                     f"Where: {f['location'].strip()}\n\n{f['detail'].strip()}\n\n**Fix:** {f['fix'].strip()}")
             if f.get('proposed'):
                 text += f"\n\n**Proposed:** {f['proposed']}"
@@ -281,6 +297,11 @@ def summary_markdown(stage, reports, check_result='', links=None, note='', rulin
     if unlisted:
         lines += ['', 'Owner rulings applied:']
         lines += [f"- {p}: {cell(f['title'], 160)}, cleared by [this ruling]({f['ruling']})" for p, f in unlisted]
+    proposed = [(p, f) for p, r in reports.items() if r for f in r['findings'] if f.get('new_check')]
+    if proposed:
+        lines += ['', 'Proposed new checks: blockers that named no check the reviewer was given, so they count as advisory. '
+                  'To make one block in future, add it as a check to the skill:']
+        lines += [f"- {p}: {cell(f['title'], 160)}" for p, f in proposed]
     asked = [(p, d) for p, r in reports.items() if r for d in r.get('decisions_needed', [])]
     if asked:
         lines += ['', 'Decisions the reviewers say only the owner can make (they do not fail this check; the Owner decisions check tracks the ledger):']
