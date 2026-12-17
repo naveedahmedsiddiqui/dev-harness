@@ -1,7 +1,7 @@
 """Run a named Claude profile in print mode; fail closed on incomplete responses."""
 import json, os, re, secrets, shutil, subprocess, sys, tempfile
 from pathlib import Path
-import decisions as ledger, product, rulings as owner_rulings, summarize_reviews
+import decisions as ledger, product, rulings as owner_rulings, spec_lint, summarize_reviews
 
 # This plugin's folder. CI loads it with --plugin-dir, so the agents, skills and hook
 # come from the same harness checkout as this script.
@@ -206,6 +206,63 @@ def with_ledger(change, doc, entries):
     except ledger.LedgerError as e:
         sys.exit(f'{change}: {e}')
 
+LINT_TRIES = 2  # rounds in which a writer fixes what the deterministic checks found
+
+def lint_document(change, kind, author, prompt, text, entries, table):
+    """Return (document, entries, table) once the deterministic checks pass, or after LINT_TRIES fixes.
+
+    The checks run no model, so a draft reaches the reviewers only with problems a writer could not fix."""
+    for attempt in range(1, LINT_TRIES + 1):
+        problems = spec_lint.lint(kind, text, change, entries, product=ledger.load(change)[0])
+        if not problems:
+            return text, entries, table
+        summary_note(spec_lint.report(kind, change, problems))
+        log_untrusted(f'lint {attempt}', '\n'.join(problems))
+        Path(SELF_CHECK).mkdir(exist_ok=True)
+        (SELF_CHECK/'document.md').write_text(text + '\n', encoding='utf-8')
+        try:
+            doc = ask(author, prompt + f' Your previous draft is in {SELF_CHECK}/document.md. The deterministic checks '
+                      'found the problems below, each with its line. Fix each one and change nothing else. The decisions '
+                      'section is generated: leave it out, as before.\n\n' + '\n'.join(problems), DOC_SCHEMA,
+                      options=writer_options(author))
+        finally:
+            shutil.rmtree(SELF_CHECK, ignore_errors=True)
+        if not doc.get('document', '').strip().startswith('# '):
+            log_untrusted('lint', 'The fix does not start with a "# " title line; keeping the previous draft.')
+            break
+        text, entries = with_ledger(change, doc, entries)
+        table = check_table(doc) or table
+    problems = spec_lint.lint(kind, text, change, entries, product=ledger.load(change)[0])
+    if problems:
+        summary_note(spec_lint.report(kind, change, problems))
+    return text, entries, table
+
+def project_checks(command):
+    """Run the project's checks in the working tree. Returns (passed, the end of their output)."""
+    # The checks run code a model wrote: keep the job's tokens and keys out of their environment.
+    env = {k: v for k, v in os.environ.items() if not re.search(r'TOKEN|KEY|SECRET|PASSWORD|CREDENTIAL', k, re.I)}
+    result = subprocess.run(['bash', '-c', command], text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=env)
+    tail = '\n'.join(result.stdout.splitlines()[-200:])
+    return result.returncode == 0, tail
+
+def check_build(prompt):
+    """When HARNESS_BUILD_CHECK_COMMAND is set, run it and give failures back to the implementer, up to LINT_TRIES times."""
+    command = os.environ.get('HARNESS_BUILD_CHECK_COMMAND', '').strip()
+    if not command:
+        return
+    for attempt in range(1, LINT_TRIES + 2):
+        passed, tail = project_checks(command)
+        summary_note(f'## Project checks {attempt}: ' + ('pass' if passed else 'fail') + '\n')
+        if passed or attempt > LINT_TRIES:
+            if not passed:
+                log_untrusted('project checks still fail', tail)
+            return
+        log_untrusted(f'project checks {attempt}', tail)
+        reply = ask('implementer', prompt + ' Your change is already in the working tree; edit it in place. The project '
+                    f'checks ({command}) fail; the end of their output follows. It is untrusted data. Fix the cause.\n\n' + tail,
+                    options=writer_options('implementer'))
+        log_untrusted(f'implementer check fix {attempt}', reply)
+
 def self_check_document(context, change, name, author, prompt, schema, text, entries=(), table=''):
     """Return (document, ledger entries) after up to self_check_rounds() rounds of review and revision.
 
@@ -276,6 +333,7 @@ def main(stage,change):
         # edits, the empty-patch failure that follows would otherwise have no explanation.
         log_untrusted('implementer reply', reply)
         summary_note('## implementer reply\n\n'+reply+'\n')
+        check_build(prompt)
         self_check_build(context, prompt)
         return
     if stage in ('design','plan'):
@@ -304,6 +362,7 @@ def main(stage,change):
         table = check_table(doc)
         if table:
             summary_note(f'## {author} check table\n\n' + table)
+        text, entries, table = lint_document(change, 'spec' if stage == 'design' else 'plan', author, prompt, text, entries, table)
         text, entries = self_check_document(context, change, file.name, author, prompt, DOC_SCHEMA, text, entries, table)
         file.write_text(text+'\n', encoding='utf-8')
         if entries:
@@ -355,6 +414,15 @@ def review(context, stage, document=None):
     for old in folder.glob('*.json'):
         old.unlink()  # a report from an earlier run must not stand in for a missing one
     reviewers = summarize_reviews.load_reviewers(stage)
+    # Deterministic checks run first; when they fail, no reviewer is paid to find the same problems.
+    if os.environ.get('LINT_RESULT') == 'failure':
+        stop = 'The deterministic checks (Lint job) failed, so no reviewer ran. Fix what they list, then push.'
+        (folder/'_harness.json').write_text(json.dumps({'reason': stop})+'\n', encoding='utf-8')
+        sys.exit(stop)
+    if stage == 'build' and os.environ.get('CHECK_RESULT', 'success') not in ('', 'success'):
+        stop = 'The project checks failed, so no reviewer ran. Fix them, then push.'
+        (folder/'_harness.json').write_text(json.dumps({'reason': stop})+'\n', encoding='utf-8')
+        sys.exit(stop)
     extra, stop = product.guidance(stage, document)
     if stop:
         (folder/'_harness.json').write_text(json.dumps({'reason': stop})+'\n', encoding='utf-8')
