@@ -49,9 +49,9 @@ on:
         type: string
         default: ''
       self-check-rounds:
-        description: 'Rounds of reviewer self-check and revision before a proposal is published: 0 to 3, 0 turns it off'
+        description: 'Self-check rounds before a proposal is published: 0 to 3, 0 turns it off. Round 1 is a full review; later rounds only verify the fixes.'
         type: string
-        default: '1'
+        default: '2'
       harness-repository:
         type: string
         default: naveedahmedsiddiqui/dev-harness
@@ -213,4 +213,11 @@ jobs:
             git -c user.name="$COMMIT_NAME" -c user.email="$COMMIT_EMAIL" commit -m "$CHANGE: $STAGE proposal"
             git push origin "HEAD:refs/heads/$branch"
           fi
-          gh pr create --base main --head "$branch" --title "$CHANGE — $STAGE" --body "Source: $GITHUB_SHA. Approved artifacts: intent/$CHANGE/. Stage: $STAGE. Review the proposed changes and required checks."
+          body="$RUNNER_TEMP/body.md"
+          echo "Source: $GITHUB_SHA. Approved artifacts: intent/$CHANGE/. Stage: $STAGE. Review the proposed changes and required checks." > "$body"
+          # The self-check's open blockers, advisories and owner questions, from the findings file in the proposal.
+          case "$STAGE" in design) review=spec ;; *) review="$STAGE" ;; esac
+          if git show ":intent/$CHANGE/review/$review-findings.json" > "$RUNNER_TEMP/findings.json" 2>/dev/null; then
+            { echo; python3 ../harness/plugins/harness/automation/findings.py body "$RUNNER_TEMP/findings.json"; } >> "$body"
+          fi
+          gh pr create --base main --head "$branch" --title "$CHANGE — $STAGE" --body-file "$body"

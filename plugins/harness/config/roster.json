@@ -3,85 +3,145 @@
     {
       "role": "ethics-reviewer",
       "model": "opus",
-      "effort": "medium"
+      "effort": "medium",
+      "verify": {
+        "model": "sonnet",
+        "effort": "medium"
+      }
     },
     {
       "role": "principal-reviewer",
       "model": "opus",
-      "effort": "medium"
+      "effort": "medium",
+      "verify": {
+        "model": "sonnet",
+        "effort": "medium"
+      }
     }
   ],
   "intent": [
     {
       "role": "ethics-reviewer",
       "model": "opus",
-      "effort": "medium"
+      "effort": "medium",
+      "verify": {
+        "model": "sonnet",
+        "effort": "medium"
+      }
     },
     {
       "role": "principal-reviewer",
       "model": "opus",
-      "effort": "medium"
+      "effort": "medium",
+      "verify": {
+        "model": "sonnet",
+        "effort": "medium"
+      }
     }
   ],
   "spec": [
     {
       "role": "ethics-reviewer",
       "model": "opus",
-      "effort": "medium"
+      "effort": "medium",
+      "verify": {
+        "model": "sonnet",
+        "effort": "medium"
+      }
     },
     {
       "role": "principal-reviewer",
       "model": "opus",
-      "effort": "medium"
+      "effort": "medium",
+      "verify": {
+        "model": "sonnet",
+        "effort": "medium"
+      }
     },
     {
       "role": "data-model-reviewer",
       "model": "opus",
-      "effort": "medium"
+      "effort": "medium",
+      "verify": {
+        "model": "sonnet",
+        "effort": "medium"
+      }
     }
   ],
   "plan": [
     {
       "role": "ethics-reviewer",
       "model": "opus",
-      "effort": "medium"
+      "effort": "medium",
+      "verify": {
+        "model": "sonnet",
+        "effort": "medium"
+      }
     },
     {
       "role": "principal-reviewer",
       "model": "opus",
-      "effort": "medium"
+      "effort": "medium",
+      "verify": {
+        "model": "sonnet",
+        "effort": "medium"
+      }
     },
     {
       "role": "data-model-reviewer",
       "model": "opus",
-      "effort": "medium"
+      "effort": "medium",
+      "verify": {
+        "model": "sonnet",
+        "effort": "medium"
+      }
     }
   ],
   "build": [
     {
       "role": "verifier",
       "model": "opus",
-      "effort": "medium"
+      "effort": "medium",
+      "verify": {
+        "model": "sonnet",
+        "effort": "medium"
+      }
     },
     {
       "role": "reviewer",
       "model": "opus",
-      "effort": "medium"
+      "effort": "medium",
+      "verify": {
+        "model": "sonnet",
+        "effort": "medium"
+      }
     },
     {
       "role": "ethics-reviewer",
       "model": "opus",
-      "effort": "medium"
+      "effort": "medium",
+      "verify": {
+        "model": "sonnet",
+        "effort": "medium"
+      }
     },
     {
       "role": "principal-reviewer",
       "model": "opus",
-      "effort": "medium"
+      "effort": "medium",
+      "verify": {
+        "model": "sonnet",
+        "effort": "medium"
+      }
     },
     {
       "role": "data-model-reviewer",
       "model": "opus",
-      "effort": "medium"
+      "effort": "medium",
+      "verify": {
+        "model": "sonnet",
+        "effort": "medium"
+      }
     }
   ]
 }
