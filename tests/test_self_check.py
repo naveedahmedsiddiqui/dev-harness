@@ -29,6 +29,9 @@ class SelfCheckTests(unittest.TestCase):
         self.addCleanup(env.stop)
         os.environ.pop('GITHUB_STEP_SUMMARY', None)
         write_product()
+        for name in ('security', 'brand'):  # project skills the agents list
+            Path('.claude/skills', name).mkdir(parents=True)
+            Path('.claude/skills', name, 'SKILL.md').write_text(f'# {name}\n\n- **XS-1 A project check.** Blocks: x.\n', encoding='utf-8')
         Path('intent', CHANGE).mkdir(parents=True)
         Path('intent', CHANGE, 'intent.md').write_text('# Intent\n', encoding='utf-8')
         self.calls = []
@@ -43,7 +46,8 @@ class SelfCheckTests(unittest.TestCase):
         if role == 'researcher':
             return 'notes'
         if role in ('designer', 'planner'):
-            return {'document': self.drafts.pop(0)}
+            draft = self.drafts.pop(0)  # a document, or a revision's exact edits
+            return {'document': draft} if isinstance(draft, str) else draft
         if role == 'implementer':
             Path('app').mkdir(exist_ok=True)
             Path('app', 'main.py').write_text(f'print({len(self.calls)})\n', encoding='utf-8')
@@ -68,8 +72,8 @@ class SelfCheckTests(unittest.TestCase):
         self.assertFalse(stage.SELF_CHECK.exists())
 
     def test_a_blocking_reviewer_gets_one_revision(self):
-        self.drafts = ['# Spec\nfirst', '# Spec\nrevised']
-        self.verdicts['principal-reviewer'] = [report('block', [finding('blocking', title='No index on audit')])]
+        self.drafts = ['# Spec\nfirst', {'edits': [{'old_text': 'first', 'new_text': 'revised'}], 'decisions': []}]
+        self.verdicts['principal-reviewer'] = [report('block', [finding('blocking', check='DP-2', title='No index on audit')])]
         self.run_stage('design')
         designer = [p for r, p in self.calls if r == 'designer']
         self.assertEqual(len(designer), 2)
@@ -86,8 +90,8 @@ class SelfCheckTests(unittest.TestCase):
         self.assertEqual(reviewers, [r for r, _ in stage.summarize_reviews.load_reviewers('plan')])
         self.assertTrue(all('Stage: plan.' in p for r, p in self.calls if r.endswith('reviewer')))
 
-    def test_a_revision_without_a_title_keeps_the_previous_draft(self):
-        self.drafts = ['# Spec\nfirst', 'Sure, here is the spec']
+    def test_a_revision_whose_edit_does_not_match_keeps_the_previous_draft(self):
+        self.drafts = ['# Spec\nfirst', {'edits': [{'old_text': 'not in the draft', 'new_text': 'x'}], 'decisions': []}]
         self.verdicts['ethics-reviewer'] = [report('block', [finding('blocking')])]
         self.run_stage('design')
         self.assertEqual(Path('intent', CHANGE, 'spec.md').read_text(encoding='utf-8'), published('# Spec\nfirst'))
@@ -105,7 +109,7 @@ class SelfCheckTests(unittest.TestCase):
 
     def test_a_build_is_checked_without_the_verifier_and_revised_in_place(self):
         subprocess.run(['git', 'init', '-q'], check=True)
-        self.verdicts['reviewer'] = [report('block', [finding('blocking', title='Unescaped output')])]
+        self.verdicts['reviewer'] = [report('block', [finding('blocking', check='SEC-1', title='Unescaped output')])]
         self.run_stage('build')
         roles = self.roles()
         self.assertNotIn('verifier', roles)

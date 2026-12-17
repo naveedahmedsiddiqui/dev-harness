@@ -9,6 +9,11 @@ from pathlib import PurePosixPath
 
 DOCUMENTS = {'product': 'product', 'intent': 'intent', 'design': 'spec', 'plan': 'plan'}
 LEDGER_STAGES = ('design', 'plan')
+REVIEW_STAGES = {'design': 'spec', 'plan': 'plan', 'build': 'build'}
+
+def findings(stage, change):
+    """Where the self-check saves its findings, as stage.py writes them."""
+    return f'intent/{change}/review/{REVIEW_STAGES[stage]}-findings.json'
 
 def staged():
     """Return (paths, raw modes) of the staged change."""
@@ -21,7 +26,7 @@ def check(stage, change, paths, raw):
     if stage in DOCUMENTS:
         document = f'intent/{change}/{DOCUMENTS[stage]}.md'
         # A spec or plan may also add to its change's decisions ledger.
-        allowed = {document} | ({f'intent/{change}/decisions.json'} if stage in LEDGER_STAGES else set())
+        allowed = {document} | ({f'intent/{change}/decisions.json', findings(stage, change)} if stage in LEDGER_STAGES else set())
         if document not in paths or set(paths) - allowed: sys.exit('Unexpected document patch.')
     elif stage == 'build':
         prefixes=tuple(os.environ.get('HARNESS_BUILD_PATHS','').split())
@@ -29,6 +34,8 @@ def check(stage, change, paths, raw):
             sys.exit('Set HARNESS_BUILD_PATHS to the folders a build may change, each ending in /.')
         excluded=tuple(os.environ.get('HARNESS_BUILD_EXCLUDED_SUFFIXES','').split())
         for p in paths:
+            if p == findings(stage, change):
+                continue  # the self-check's findings, saved with the proposal
             if not p.startswith(prefixes) or any(i.startswith('.') for i in PurePosixPath(p).parts) or not re.fullmatch(r'[a-zA-Z0-9_./-]+',p) or (excluded and p.endswith(excluded)):
                 sys.exit('Out-of-scope path: '+p)
     else:

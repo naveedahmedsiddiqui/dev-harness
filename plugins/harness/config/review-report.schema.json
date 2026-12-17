@@ -42,6 +42,10 @@
               "advisory"
             ]
           },
+          "check": {
+            "type": "string",
+            "description": "The ID of the check this finding fails, such as DM-6 or ET-1, from your skills; or a ledger decision ID such as D7 when the draft decides it while open or goes against its ruling. Empty only for an advisory point no check covers."
+          },
           "title": {
             "type": "string",
             "minLength": 1,
@@ -69,16 +73,22 @@
           "ruling": {
             "type": "string",
             "description": "The URL of the owner ruling that covers this finding, when it clearly does and gives a reason; the finding is then advisory. Otherwise an empty string."
+          },
+          "self_check": {
+            "type": "string",
+            "description": "When this finding continues one of the self-check's findings listed in the prompt, its ID, such as F3. Empty for a finding first raised now."
           }
         },
         "required": [
           "severity",
+          "check",
           "title",
           "location",
           "detail",
           "fix",
           "proposed",
-          "ruling"
+          "ruling",
+          "self_check"
         ],
         "additionalProperties": false
       }

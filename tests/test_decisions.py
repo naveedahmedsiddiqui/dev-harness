@@ -180,7 +180,8 @@ class Reports(unittest.TestCase):
 class Models(InFolder):
     def test_writers_and_reviewers_have_models_and_a_project_may_override(self):
         self.assertEqual(sr.load_writers()['designer'], {'model': 'opus', 'effort': 'high'})
-        self.assertTrue(all(o == {'model': 'opus', 'effort': 'medium'} for _, o in sr.load_reviewers('spec')))
+        self.assertTrue(all(o == {'model': 'opus', 'effort': 'medium', 'verify': {'model': 'sonnet', 'effort': 'medium'}}
+                            for _, o in sr.load_reviewers('spec')))
         sr.WRITERS_OVERRIDE.parent.mkdir(parents=True, exist_ok=True)
         sr.WRITERS_OVERRIDE.write_text(json.dumps({'planner': {'model': 'sonnet'}}), encoding='utf-8')
         self.assertEqual(sr.load_writers()['planner'], {'model': 'sonnet'})

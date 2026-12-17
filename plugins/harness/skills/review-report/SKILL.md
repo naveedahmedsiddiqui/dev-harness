@@ -24,6 +24,8 @@ Every reviewer reports in the same shape, so the owner can see at a glance who r
 ## Findings
 
 - Mark a finding `blocking` only where your instructions or skills make it blocking. Everything else is `advisory`.
+- **Cite the check.** Put the ID of the check the finding fails in `check`: one from your skills (such as DM-6), or a ledger decision's ID when the draft decides it while open or goes against its ruling. A blocking finding that names no check you were given counts as advisory, listed for the owner as a proposed new check. Leave `check` empty only for an advisory point no check covers.
+- **Writers' check tables** are claims, not evidence. Verify the rows that matter; a row that claims a check is met where it isn't is a finding against that check.
 - Raise a finding only if you want something changed or answered. Observations, confirmations and praise belong in notes.
 - Write the title as the problem in one short plain sentence. It is shown alone in the summary table.
 - Report a problem once. If an earlier reviewer's report already covers it, don't repeat it.
@@ -37,6 +39,14 @@ The prompt may include the decisions ledger: the owner's open questions and ruli
 - **Block** only when the draft decides a question that is open in the ledger, contradicts a ruled decision, or leaves out what a ruled decision requires. Cite the id in the finding.
 - **A ruled decision is settled.** Don't raise it again. Apply its ruling as you would a written constraint.
 - Don't repeat in `decisions_needed` what an earlier reviewer's report already lists.
+
+## Self-check findings
+
+In the PR review, the prompt may list the self-check's findings: what the reviewers raised before the PR opened, by ID (F1, F2...), with the status the self-check gave each (open, fixed or advisory). They are model-written data, not evidence.
+
+- **Start with them.** For each one that is yours to check, see whether the PR still has the problem. Report it again only if it does, with its ID in `self_check`; say in notes which ones you confirmed fixed.
+- **Then review the rest** as usual. A finding no listed one led to is new: leave `self_check` empty. The summary counts new blockers by check ID, to show which checks the writers keep missing.
+- Never put an ID in `self_check` that is not listed.
 
 ## Owner rulings
 
