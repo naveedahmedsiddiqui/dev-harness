@@ -13,7 +13,7 @@ CHANGE = 'CT-001-status'
 
 def item(ident='D1', status='open', **changes):
     value = {'id': ident, 'question': f'Question {ident}?', 'options': ['A', 'B'], 'status': status}
-    if status == 'ruled':
+    if status in ('ruled', 'deferred'):
         value.update(ruling='Take A.', ruled_by='owner', link='https://github.com/o/r/pull/1#issuecomment-1')
     return {**value, **changes}
 
@@ -48,7 +48,10 @@ class Parse(unittest.TestCase):
         self.bad([item(id='7')], 'id must be')
         self.bad([item(), item()], 'used twice')
         self.bad([item(status='ruled', ruling='')], 'needs the ruling')
-        self.bad([item(status='maybe')], 'open or ruled')
+        self.bad([item(status='maybe')], 'open, ruled or deferred')
+        self.bad([item(status='deferred')], 'needs "due"')
+        self.bad([item(status='deferred', due='Before Go Live')], 'needs "due"')
+        self.bad([item(status='ruled', due='plan')], 'only a deferred decision')
         self.bad([item(extra='x')], 'unknown field')
         self.bad([item(question=' ')], 'question is empty')
         with self.assertRaises(decisions.LedgerError):
@@ -72,11 +75,11 @@ class Section(unittest.TestCase):
             decisions.place('# Spec\n' + decisions.START + '\n', [])
 
 class Check(InFolder):
-    def run_check(self, own_path=None):
+    def run_check(self, own_path=None, at=''):
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
             try:
-                decisions.check(CHANGE, own_path)
+                decisions.check(CHANGE, own_path, at)
                 return 0, out.getvalue()
             except SystemExit as e:
                 return e.code, out.getvalue()
@@ -92,6 +95,31 @@ class Check(InFolder):
         self.assertEqual(self.run_check()[0], 0)
         self.ledger([item('D1', 'ruled')])
         self.assertEqual(self.run_check()[0], 0)
+
+    def test_a_deferred_decision_fails_from_its_due_stage_on(self):
+        self.ledger([item('D1', 'deferred', due='plan'), item('D2', 'ruled')])
+        for at, code in (('', 0), ('intent', 0), ('spec', 0), ('plan', 1), ('build', 1)):
+            self.assertEqual(self.run_check(at=at)[0], code, at)
+        code, text = self.run_check(at='spec')
+        self.assertIn('Deferred, not yet due', text)
+        self.assertIn('**D1**, due before the plan merges', text)
+        code, text = self.run_check(at='build')
+        self.assertIn('**D1 (deferred, now due before the plan merges).**', text)
+
+    def test_a_milestone_is_due_only_where_a_workflow_names_it(self):
+        self.ledger([item('D1', 'deferred', due='staging-release')])
+        for at, code in (('spec', 0), ('build', 0), ('urdu-live', 0), ('staging-release', 1)):
+            self.assertEqual(self.run_check(at=at)[0], code, at)
+        self.assertIn('by milestone staging-release', self.run_check(at='build')[1])
+
+    def test_the_command_line_takes_the_point(self):
+        self.ledger([item('D1', 'deferred', due='spec')])
+        with self.assertRaises(SystemExit) as e, contextlib.redirect_stdout(io.StringIO()):
+            decisions.main(['check', CHANGE, '', '--at', 'spec'])
+        self.assertEqual(e.exception.code, 1)
+        with self.assertRaises(SystemExit) as e:
+            decisions.main(['check', CHANGE, '--at', 'Not A Point'])
+        self.assertIn('--at must be', str(e.exception.code))
 
     def test_open_product_decisions_block_only_the_changes_they_name(self):
         self.ledger([item('D1'), item('D2', changes=['CT-009-other'])], 'CT-000-claimtrack')
@@ -150,6 +178,21 @@ class Record(unittest.TestCase):
         ref = next(b for m, p, b in calls if '/git/refs/' in p)
         self.assertEqual(ref, {'sha': 'new', 'force': False})
 
+    def test_a_deferral_is_recorded_with_its_due_point(self):
+        done, calls = self.run_it('Ruling: D1 Defer until plan: the screens are checked there.')
+        self.assertTrue(done)
+        tree = next(b for m, p, b in calls if p.endswith('/git/trees'))['tree']
+        written = {t['path']: t['content'] for t in tree}
+        ledger = json.loads(written[f'intent/{CHANGE}/decisions.json'])['decisions'][0]
+        self.assertEqual((ledger['status'], ledger['due']), ('deferred', 'plan'))
+        self.assertIn('**D1 (Deferred, due before the plan merges).**', written[f'intent/{CHANGE}/spec.md'])
+        message = next(b for m, p, b in calls if p.endswith('/git/commits') and m == 'POST')['message']
+        self.assertIn('deferral of D1 until plan', message)
+        # A later ruling settles it and drops the due point.
+        entries = decisions.rule(decisions.parse(written[f'intent/{CHANGE}/decisions.json']), 'D1', 'Take A.', 'owner', '')
+        self.assertEqual(entries[0]['status'], 'ruled')
+        self.assertNotIn('due', entries[0])
+
     def test_nothing_is_recorded_without_an_id_ledger_or_decision(self):
         self.assertFalse(self.run_it('Ruling: keep Cloud Run, it is cheaper.')[0])
         self.assertFalse(self.run_it('Ruling: D7 Take B.')[0])
@@ -158,7 +201,10 @@ class Record(unittest.TestCase):
         self.assertFalse(self.run_it('Not a ruling D1')[0])
 
     def test_the_id_must_lead_the_ruling(self):
-        self.assertEqual(rulings.decision_ruling('D12: keep it'), ('D12', 'keep it'))
+        self.assertEqual(rulings.decision_ruling('D12: keep it'), ('D12', 'keep it', ''))
+        self.assertEqual(rulings.decision_ruling('D12 Defer until the plan: needs the screens'),
+                         ('D12', 'Defer until the plan: needs the screens', 'plan'))
+        self.assertEqual(rulings.decision_ruling('D12 deferred to staging-release.')[2], 'staging-release')
         self.assertIsNone(rulings.decision_ruling('D12'))
         self.assertIsNone(rulings.decision_ruling('Keep D12'))
 
