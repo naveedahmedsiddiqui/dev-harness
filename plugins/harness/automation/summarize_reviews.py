@@ -21,7 +21,7 @@ VERDICTS = ('pass', 'concerns', 'block')        # mildest first
 SCHEMA = json.loads((CONFIG/'review-report.schema.json').read_text(encoding='utf-8'))
 TEXT_FIELDS = ('reviewed', 'no_findings_reason', 'notes')
 FINDING_FIELDS = ('severity', 'title', 'location', 'detail', 'fix')
-OPTIONAL_FIELDS = ('proposed', 'ruling', 'check')  # may be missing or empty
+OPTIONAL_FIELDS = ('proposed', 'ruling', 'check', 'self_check')  # may be missing or empty
 RULING_URL = re.compile(r'https://[A-Za-z0-9.-]+/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/pull/[0-9]+#issuecomment-[0-9]+')
 
 def reviewer(entry, stage):
@@ -100,7 +100,7 @@ def model_schema():
         schema['required'].remove(name)
     return schema
 
-def check_report(value, persona, stage, rulings=None, checks=None):
+def check_report(value, persona, stage, rulings=None, checks=None, self_check=None):
     """Return the complete report, or raise ValueError. A verdict milder than its findings is raised.
 
     rulings: the URLs of the owner rulings the reviewer was given. A finding may cite only one
@@ -108,7 +108,9 @@ def check_report(value, persona, stage, rulings=None, checks=None):
     for a report stage.py has already checked.
     checks: the check IDs the reviewer was given. A blocking finding that names none of them
     becomes advisory, marked new_check: a proposed new check for the owner. None keeps the
-    findings as they are, for a report stage.py has already checked."""
+    findings as they are, for a report stage.py has already checked.
+    self_check: the IDs of the self-check's findings the reviewer was given; a self_check value that
+    is not one of them is cleared, so the finding counts as new. None keeps the value."""
     if not isinstance(value, dict):
         raise ValueError('the report is not an object')
     if value.get('persona', persona) != persona or value.get('stage', stage) != stage:
@@ -154,6 +156,8 @@ def check_report(value, persona, stage, rulings=None, checks=None):
              'new_check': bool(f.get('new_check'))}
         if checks is not None and f['severity'] == 'blocking' and f['check'] not in checks:
             f.update(severity='advisory', new_check=True)
+        if self_check is not None and f['self_check'] not in self_check:
+            f['self_check'] = ''
         kept.append(f)
     findings = kept
     verdict = value['verdict']
@@ -212,6 +216,23 @@ def load_rulings(stage, folder):
     return [r for r in value if isinstance(r, dict) and isinstance(r.get('url'), str) and RULING_URL.fullmatch(r['url'])
             and isinstance(r.get('author'), str)]
 
+def load_self_check(stage, folder):
+    """Whether the PR carried the self-check's findings file, as stage.py recorded it."""
+    try:
+        return bool(json.loads((Path(folder)/stage/'_self_check.json').read_text(encoding='utf-8')).get('present'))
+    except (OSError, ValueError, AttributeError):
+        return False
+
+def first_at_pr(reports):
+    """Blocking findings that no self-check finding led to, grouped by check ID: {check: count}."""
+    counts = {}
+    for r in reports.values():
+        for f in (r or {}).get('findings', []):
+            if f['severity'] == 'blocking' and not f.get('self_check'):
+                key = f.get('check') or 'no check'
+                counts[key] = counts.get(key, 0) + 1
+    return dict(sorted(counts.items()))
+
 def load_note(stage, folder):
     """Why stage.py ran no reviewer, if it said so."""
     try:
@@ -233,6 +254,8 @@ def report_markdown(report):
                 text += f"\n\n**Proposed:** {f['proposed']}"
             if f.get('ruling'):
                 text += f"\n\n**Owner ruling:** {f['ruling']} covers this, so it does not block."
+            if f.get('self_check'):
+                text += f"\n\n**Self-check:** continues {f['self_check']}."
             parts.append(text)
     else:
         parts.append('**Nothing to raise:** '+report['no_findings_reason'].strip())
@@ -266,7 +289,7 @@ def problems(stage, reports, check_result='', note=''):
         found.append('The project checks did not pass.')
     return found
 
-def summary_markdown(stage, reports, check_result='', links=None, note='', rulings=None):
+def summary_markdown(stage, reports, check_result='', links=None, note='', rulings=None, self_check=False):
     """The table: one row per reviewer on the roster, with each one's run figures when known.
 
     rulings: the owner rulings the reviewers read. Each is listed with the findings that cite it,
@@ -305,6 +328,12 @@ def summary_markdown(stage, reports, check_result='', links=None, note='', rulin
     if unlisted:
         lines += ['', 'Owner rulings applied:']
         lines += [f"- {p}: {cell(f['title'], 160)}, cleared by [this ruling]({f['ruling']})" for p, f in unlisted]
+    if self_check:
+        first = first_at_pr(reports)
+        carried = sum(1 for r in reports.values() if r for f in r['findings'] if f.get('self_check'))
+        lines += ['', f"Self-check: the reviewers read its findings file first. {carried} finding(s) continue a self-check finding; "
+                  + (f"blockers first raised at PR time, by check: {', '.join(f'{cell(k, 12)} ×{n}' for k, n in first.items())}."
+                     if first else 'no blocker was first raised at PR time.')]
     proposed = [(p, f) for p, r in reports.items() if r for f in r['findings'] if f.get('new_check')]
     if proposed:
         lines += ['', 'Proposed new checks: blockers that named no check the reviewer was given, so they count as advisory. '
@@ -325,7 +354,8 @@ def main(stage, folder=None):
     result = os.environ.get('CHECK_RESULT', '')
     reports = load_reports(stage, folder)
     note = load_note(stage, folder)
-    table = summary_markdown(stage, reports, result, note=note, rulings=load_rulings(stage, folder))
+    table = summary_markdown(stage, reports, result, note=note, rulings=load_rulings(stage, folder),
+                             self_check=load_self_check(stage, folder))
     if os.environ.get('GITHUB_STEP_SUMMARY'):
         with open(os.environ['GITHUB_STEP_SUMMARY'], 'a', encoding='utf-8') as out:
             out.write(table+'\n'+'\n'.join(report_markdown(r) for r in reports.values() if r))
