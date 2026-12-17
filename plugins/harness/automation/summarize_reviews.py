@@ -13,6 +13,8 @@ from pathlib import Path
 
 CONFIG = Path(__file__).resolve().parents[1]/'config'
 OVERRIDE = Path('.claude/harness/roster.json')  # in the project; CI reads the base branch's copy
+WRITERS_OVERRIDE = Path('.claude/harness/writers.json')
+WRITERS = ('researcher', 'designer', 'planner', 'implementer')
 STAGES = ('product', 'intent', 'spec', 'plan', 'build')
 EFFORTS = ('low', 'medium', 'high', 'xhigh', 'max')
 VERDICTS = ('pass', 'concerns', 'block')        # mildest first
@@ -58,6 +60,25 @@ def load_reviewers(stage):
     if len({n for n, _ in reviewers}) != len(reviewers):
         sys.exit(f'The {stage} roster must be a list of one or more different reviewers.')
     return reviewers
+
+def load_writers():
+    """{role: options} for the agents that write: model, effort and budget_usd from config/writers.json,
+    with a project's .claude/harness/writers.json replacing any role it names."""
+    writers = json.loads((CONFIG/'writers.json').read_text(encoding='utf-8'))
+    if WRITERS_OVERRIDE.is_file():
+        try:
+            own = json.loads(WRITERS_OVERRIDE.read_text(encoding='utf-8-sig'))
+        except ValueError as e:
+            sys.exit(f'{WRITERS_OVERRIDE.as_posix()} is not valid JSON: {e}')
+        if not isinstance(own, dict) or set(own) - set(WRITERS):
+            sys.exit(f'{WRITERS_OVERRIDE.as_posix()} must map writers ({", ".join(WRITERS)}) to their options.')
+        writers.update(own)
+    found = {}
+    for role, options in writers.items():
+        if not isinstance(options, dict) or 'role' in options:
+            sys.exit(f'The options for {role} must be an object with "model", "effort" or "budget_usd".')
+        found[role] = reviewer({'role': role, **options}, 'writers')[1]
+    return found
 
 def load_roster(stage):
     """Return the names of the reviewers the stage needs."""
@@ -105,12 +126,23 @@ def check_report(value, persona, stage, rulings=None):
             raise ValueError('a finding cites a ruling that is not on the PR')
         if cited and f['severity'] != 'advisory':
             raise ValueError('a finding that cites an owner ruling must be advisory')
-    if not findings and not value['no_findings_reason'].strip():
+    needed = value.get('decisions_needed', [])  # missing in reports saved before the ledger
+    if not isinstance(needed, list):
+        raise ValueError('decisions_needed is not a list')
+    for d in needed:
+        if (not isinstance(d, dict) or not all(isinstance(d.get(k), str) for k in ('ledger_id', 'question', 'location'))
+                or not d['question'].strip() or not isinstance(d.get('options', []), list)
+                or not all(isinstance(o, str) for o in d.get('options', []))
+                or (d['ledger_id'].strip() and not re.fullmatch(r'D[1-9][0-9]{0,3}', d['ledger_id'].strip()))):
+            raise ValueError('a decision needed is incomplete')
+    if not findings and not needed and not value['no_findings_reason'].strip():
         raise ValueError('there are no findings and no reason why')
     implied = 'block' if any(f['severity'] == 'blocking' for f in findings) else 'concerns' if findings else 'pass'
     return {'persona': persona, 'stage': stage, 'reviewed': value['reviewed'],
             'verdict': max(value['verdict'], implied, key=VERDICTS.index),
             'findings': [{**{k: f[k] for k in FINDING_FIELDS}, **{k: f.get(k, '').strip() for k in OPTIONAL_FIELDS}} for f in findings],
+            'decisions_needed': [{'ledger_id': d['ledger_id'].strip(), 'question': d['question'].strip(),
+                                  'options': [o.strip() for o in d.get('options', []) if o.strip()], 'location': d['location'].strip()} for d in needed],
             'no_findings_reason': value['no_findings_reason'], 'notes': value['notes']}
 
 def load_reports(stage, folder):
@@ -180,6 +212,10 @@ def report_markdown(report):
             parts.append(text)
     else:
         parts.append('**Nothing to raise:** '+report['no_findings_reason'].strip())
+    if report.get('decisions_needed'):
+        parts.append('### Decisions for the owner\n\n' + '\n'.join(
+            f"- {(d['ledger_id'] + ': ') if d['ledger_id'] else ''}{d['question']} ({d['location']})"
+            + (f" Options: {'; '.join(d['options'])}." if d['options'] else '') for d in report['decisions_needed']))
     if report['notes'].strip():
         parts.append('### Notes\n\n'+report['notes'].strip())
     return '\n\n'.join(parts)+'\n'
@@ -245,6 +281,10 @@ def summary_markdown(stage, reports, check_result='', links=None, note='', rulin
     if unlisted:
         lines += ['', 'Owner rulings applied:']
         lines += [f"- {p}: {cell(f['title'], 160)}, cleared by [this ruling]({f['ruling']})" for p, f in unlisted]
+    asked = [(p, d) for p, r in reports.items() if r for d in r.get('decisions_needed', [])]
+    if asked:
+        lines += ['', 'Decisions the reviewers say only the owner can make (they do not fail this check; the Owner decisions check tracks the ledger):']
+        lines += [f"- {p}: {cell(d['ledger_id'] + ' ' if d['ledger_id'] else '', 8)}{cell(d['question'], 200)}" for p, d in asked]
     if any(r and r.get('_usage') for r in reports.values()):
         lines += ['', 'Run figures come from Claude Code. On a plan token the cost is an estimate, not a charge.']
     return '\n'.join(lines)+'\n'

@@ -1,0 +1,14 @@
+{
+  "designer": {
+    "model": "opus",
+    "effort": "high"
+  },
+  "planner": {
+    "model": "opus",
+    "effort": "high"
+  },
+  "implementer": {
+    "model": "opus",
+    "effort": "high"
+  }
+}

@@ -8,6 +8,7 @@ import os, re, subprocess, sys
 from pathlib import PurePosixPath
 
 DOCUMENTS = {'product': 'product', 'intent': 'intent', 'design': 'spec', 'plan': 'plan'}
+LEDGER_STAGES = ('design', 'plan')
 
 def staged():
     """Return (paths, raw modes) of the staged change."""
@@ -18,7 +19,10 @@ def check(stage, change, paths, raw):
     """Exit with the reason if the change touches anything this stage may not."""
     if not paths or not all(paths): sys.exit('No proposed change.')
     if stage in DOCUMENTS:
-        if paths != [f'intent/{change}/{DOCUMENTS[stage]}.md']: sys.exit('Unexpected document patch.')
+        document = f'intent/{change}/{DOCUMENTS[stage]}.md'
+        # A spec or plan may also add to its change's decisions ledger.
+        allowed = {document} | ({f'intent/{change}/decisions.json'} if stage in LEDGER_STAGES else set())
+        if document not in paths or set(paths) - allowed: sys.exit('Unexpected document patch.')
     elif stage == 'build':
         prefixes=tuple(os.environ.get('HARNESS_BUILD_PATHS','').split())
         if not prefixes or not all(x.endswith('/') and not x.startswith(('/','.')) for x in prefixes):

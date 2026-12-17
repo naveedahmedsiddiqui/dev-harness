@@ -1,7 +1,87 @@
 {
-  "product": ["ethics-reviewer", "principal-reviewer"],
-  "intent": ["ethics-reviewer", "principal-reviewer"],
-  "spec": ["ethics-reviewer", "principal-reviewer", "data-model-reviewer"],
-  "plan": ["ethics-reviewer", "principal-reviewer", "data-model-reviewer"],
-  "build": ["verifier", "reviewer", "ethics-reviewer", "principal-reviewer", "data-model-reviewer"]
+  "product": [
+    {
+      "role": "ethics-reviewer",
+      "model": "opus",
+      "effort": "medium"
+    },
+    {
+      "role": "principal-reviewer",
+      "model": "opus",
+      "effort": "medium"
+    }
+  ],
+  "intent": [
+    {
+      "role": "ethics-reviewer",
+      "model": "opus",
+      "effort": "medium"
+    },
+    {
+      "role": "principal-reviewer",
+      "model": "opus",
+      "effort": "medium"
+    }
+  ],
+  "spec": [
+    {
+      "role": "ethics-reviewer",
+      "model": "opus",
+      "effort": "medium"
+    },
+    {
+      "role": "principal-reviewer",
+      "model": "opus",
+      "effort": "medium"
+    },
+    {
+      "role": "data-model-reviewer",
+      "model": "opus",
+      "effort": "medium"
+    }
+  ],
+  "plan": [
+    {
+      "role": "ethics-reviewer",
+      "model": "opus",
+      "effort": "medium"
+    },
+    {
+      "role": "principal-reviewer",
+      "model": "opus",
+      "effort": "medium"
+    },
+    {
+      "role": "data-model-reviewer",
+      "model": "opus",
+      "effort": "medium"
+    }
+  ],
+  "build": [
+    {
+      "role": "verifier",
+      "model": "opus",
+      "effort": "medium"
+    },
+    {
+      "role": "reviewer",
+      "model": "opus",
+      "effort": "medium"
+    },
+    {
+      "role": "ethics-reviewer",
+      "model": "opus",
+      "effort": "medium"
+    },
+    {
+      "role": "principal-reviewer",
+      "model": "opus",
+      "effort": "medium"
+    },
+    {
+      "role": "data-model-reviewer",
+      "model": "opus",
+      "effort": "medium"
+    }
+  ]
 }

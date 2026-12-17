@@ -3,6 +3,9 @@ name: Re-run the review after an owner ruling
 # write access, other than the PR's author, posts or edits a PR comment that starts with
 # "Ruling:", the PR's latest review run is re-run on the same commit, so its reviewers read
 # the ruling and the required check and any approval stay on that commit.
+# When the ruling names a ledger decision ("Ruling: D7 ..."), it is first committed to the PR
+# branch's decisions.json and the generated section of its spec or plan, by the GitHub App given
+# in app-id. That commit starts a new review run, so the old run is not re-run.
 # Runs no model and no PR code. The caller job must grant contents: read, actions: write and
 # pull-requests: read; with less, GitHub refuses to start the run.
 on:
@@ -16,6 +19,14 @@ on:
         description: 'Space-separated logins whose comments never count; the same as for intent-review.yml'
         type: string
         default: ''
+      app-id:
+        description: 'GitHub App that commits rulings to the ledger, the one intent-flow.yml publishes with. Empty: rulings are not recorded in the ledger.'
+        type: string
+        default: ''
+      publisher-environment:
+        description: 'Environment holding SDLC_APP_PRIVATE_KEY'
+        type: string
+        default: sdlc-publisher
       python-version:
         type: string
         default: '3.12'
@@ -25,12 +36,54 @@ on:
       harness-ref:
         type: string
         default: main
+    secrets:
+      SDLC_APP_PRIVATE_KEY:
+        required: false
 permissions: {contents: read}
 jobs:
-  rerun:
+  record:
     # Cheap filter before any job starts; rulings.py checks the author and the text again.
     # contains() ignores case, as rulings.py does.
-    if: github.event.issue.pull_request && github.event.comment.user.type == 'User' && contains(github.event.comment.body, 'ruling:')
+    if: inputs.app-id != '' && github.event.issue.pull_request && github.event.comment.user.type == 'User' && contains(github.event.comment.body, 'ruling:')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: ${{ inputs.publisher-environment }}
+    permissions: {pull-requests: read}
+    concurrency:
+      group: ruling-record-${{ github.event.issue.number }}
+      cancel-in-progress: false
+    outputs:
+      recorded: ${{ steps.record.outputs.recorded }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ inputs.harness-repository }}
+          ref: ${{ inputs.harness-ref }}
+          path: harness
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with: {python-version: '${{ inputs.python-version }}'}
+      - uses: actions/create-github-app-token@v2
+        id: app
+        with:
+          app-id: ${{ inputs.app-id }}
+          private-key: ${{ secrets.SDLC_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: read
+      - id: record
+        name: Record a ruling on a ledger decision in the PR branch
+        env:
+          GITHUB_TOKEN: ${{ steps.app.outputs.token }}
+          HARNESS_IGNORED_AUTHORS: ${{ inputs.ignored-authors }}
+          PR_NUM: ${{ github.event.issue.number }}
+          COMMENT_ID: ${{ github.event.comment.id }}
+        run: python3 harness/plugins/harness/automation/rulings.py record "$PR_NUM" "$COMMENT_ID"
+
+  rerun:
+    needs: record
+    # Re-run unless the ruling was committed: the new commit gets a review run of its own.
+    # always(): with no app-id the record job is skipped and the re-run still happens.
+    if: always() && needs.record.outputs.recorded != 'true' && github.event.issue.pull_request && github.event.comment.user.type == 'User' && contains(github.event.comment.body, 'ruling:')
     runs-on: ubuntu-latest
     timeout-minutes: 50
     permissions: {actions: write, pull-requests: read}
