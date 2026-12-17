@@ -113,8 +113,9 @@ jobs:
           overwrite: true
 
   # Required check "Owner decisions". Fails while a decision the change depends on is open in the
-  # decisions ledger: the PR's intent/<change>/decisions.json, and the product ledger's decisions
-  # that name the change. Runs no model and no PR code; the ledger is read as data.
+  # decisions ledger, or deferred to a stage this PR has reached: the PR's intent/<change>/decisions.json,
+  # and the product ledger's decisions that name the change. Deferred decisions not yet due are listed
+  # in the job summary as a reminder. Runs no model and no PR code; the ledger is read as data.
   decisions:
     name: Owner decisions
     needs: identify
@@ -143,16 +144,21 @@ jobs:
           PR_NUM: ${{ github.event.pull_request.number }}
           GH_TOKEN: ${{ github.token }}
           CHANGE: ${{ needs.identify.outputs.change }}
+          KIND: ${{ needs.identify.outputs.kind }}
+          DOC: ${{ needs.identify.outputs.doc }}
           HARNESS_CHANGE_PREFIX: ${{ inputs.change-prefix }}
         run: |
           gh auth setup-git
           git fetch --no-tags --depth=1 origin "refs/pull/$PR_NUM/head"
           [[ "$(git rev-parse FETCH_HEAD)" == "$HEAD_SHA" ]]
+          # The stage this PR is at, for deferred decisions: the build, or the stage document it adds.
+          at=build
+          [[ "$KIND" == build ]] || at="${DOC/product/intent}"
           ledger="$RUNNER_TEMP/decisions.json"
           if git cat-file -e "$HEAD_SHA:intent/$CHANGE/decisions.json" 2>/dev/null; then
             git show "$HEAD_SHA:intent/$CHANGE/decisions.json" > "$ledger"
           fi
-          python3 ../harness/plugins/harness/automation/decisions.py check "$CHANGE" "$ledger"
+          python3 ../harness/plugins/harness/automation/decisions.py check "$CHANGE" "$ledger" --at "$at"
 
   # Deterministic checks on a spec or plan, before any reviewer: spec_lint.py with the project's
   # .claude/harness/lint.json from the base branch, and for a plan its ```sql migration draft,

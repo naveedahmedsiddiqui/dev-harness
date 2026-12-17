@@ -38,6 +38,7 @@ The prompt may include the decisions ledger: the owner's open questions and ruli
 - **A question only the owner can settle** (a policy, a product choice, a trade-off the documents leave open) goes in `decisions_needed`, once, with its `ledger_id` when the ledger has it. It is not a finding and does not block.
 - **Block** only when the draft decides a question that is open in the ledger, contradicts a ruled decision, or leaves out what a ruled decision requires. Cite the id in the finding.
 - **A ruled decision is settled.** Don't raise it again. Apply its ruling as you would a written constraint.
+- **A deferred decision is still the owner's.** The owner chose to rule later, by its due point; the check enforces that. Treat it as open: block only when the draft decides it, and don't list it again in `decisions_needed`.
 - Don't repeat in `decisions_needed` what an earlier reviewer's report already lists.
 
 ## Self-check findings

@@ -111,13 +111,17 @@ def load(path):
     return value
 
 DECISION = re.compile(r'\A(D[1-9][0-9]{0,3})\b[\s:.,;-]*(.*)\Z', re.S)
+DEFER = re.compile(r'\ADefer(?:red)?\s+(?:until|to)\s+(?:the\s+)?([a-z][a-z0-9-]{0,39})\b', re.I)
 
 def decision_ruling(text):
-    """(decision id, ruling text) when a ruling names a ledger decision, else None."""
+    """(decision id, ruling text, due) when a ruling names a ledger decision, else None.
+    due is set when the ruling starts "Defer until <point>", such as "D18 Defer until plan: ..."."""
     m = DECISION.match(text.strip())
     if not m or not m.group(2).strip():
         return None
-    return m.group(1), m.group(2).strip()
+    body = m.group(2).strip()
+    d = DEFER.match(body)
+    return m.group(1), body, (d.group(1).lower() if d else '')
 
 def file_at(path, ref):
     """(text, blob sha) of a file on the PR branch, or None when it is not there."""
@@ -177,7 +181,7 @@ def record(pr, comment_id):
         print(f'The PR has no decisions ledger for one change. {named[0]} was not recorded; the reviewers still read the ruling.')
         return False
     try:
-        entries = ledger.rule(ledger.parse(current[0], path), named[0], named[1], found['author'], found['url'])
+        entries = ledger.rule(ledger.parse(current[0], path), named[0], named[1], found['author'], found['url'], named[2])
     except ledger.LedgerError as e:
         print(f'{e} Nothing recorded; the reviewers still read the ruling.')
         return False
@@ -186,7 +190,8 @@ def record(pr, comment_id):
         doc = file_at(f'intent/{change}/{name}', sha)
         if doc and ledger.generated(doc[0]) is not None:
             files[f'intent/{change}/{name}'] = ledger.place(doc[0], entries)
-    commit_files(branch, sha, files, f"{change}: record the owner's ruling on {named[0]}\n\nRuling by {found['author']}: {found['url']}")
+    what = f'deferral of {named[0]} until {named[2]}' if named[2] else f'ruling on {named[0]}'
+    commit_files(branch, sha, files, f"{change}: record the owner's {what}\n\nRuling by {found['author']}: {found['url']}")
     print(f'Recorded the ruling on {named[0]} in {", ".join(files)}.')
     return True
 
