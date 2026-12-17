@@ -1,30 +1,143 @@
 {
   "type": "object",
   "properties": {
-    "persona": {"type": "string", "description": "Filled in by stage.py."},
-    "stage": {"type": "string", "enum": ["product", "intent", "spec", "plan", "build"], "description": "Filled in by stage.py."},
-    "reviewed": {"type": "string", "minLength": 1, "description": "One to three sentences: what you read and which checks you applied."},
-    "verdict": {"type": "string", "enum": ["pass", "concerns", "block"], "description": "block: at least one blocking finding. concerns: advisory findings only. pass: no findings."},
+    "persona": {
+      "type": "string",
+      "description": "Filled in by stage.py."
+    },
+    "stage": {
+      "type": "string",
+      "enum": [
+        "product",
+        "intent",
+        "spec",
+        "plan",
+        "build"
+      ],
+      "description": "Filled in by stage.py."
+    },
+    "reviewed": {
+      "type": "string",
+      "minLength": 1,
+      "description": "One to three sentences: what you read and which checks you applied."
+    },
+    "verdict": {
+      "type": "string",
+      "enum": [
+        "pass",
+        "concerns",
+        "block"
+      ],
+      "description": "block: at least one blocking finding. concerns: advisory findings only. pass: no findings."
+    },
     "findings": {
       "type": "array",
       "items": {
         "type": "object",
         "properties": {
-          "severity": {"type": "string", "enum": ["blocking", "advisory"]},
-          "title": {"type": "string", "minLength": 1, "description": "The problem in one short plain sentence, up to 120 characters."},
-          "location": {"type": "string", "minLength": 1, "description": "File and line, or document section."},
-          "detail": {"type": "string", "minLength": 1, "description": "The evidence and why it matters. Markdown."},
-          "fix": {"type": "string", "minLength": 1, "description": "What to change, or the exact question for the owner."},
-          "proposed": {"type": "string", "description": "When the finding questions a choice: the option you consider appropriate and why. Otherwise an empty string."},
-          "ruling": {"type": "string", "description": "The URL of the owner ruling that covers this finding, when it clearly does and gives a reason; the finding is then advisory. Otherwise an empty string."}
+          "severity": {
+            "type": "string",
+            "enum": [
+              "blocking",
+              "advisory"
+            ]
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The problem in one short plain sentence, up to 120 characters."
+          },
+          "location": {
+            "type": "string",
+            "minLength": 1,
+            "description": "File and line, or document section."
+          },
+          "detail": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The evidence and why it matters. Markdown."
+          },
+          "fix": {
+            "type": "string",
+            "minLength": 1,
+            "description": "What to change, or the exact question for the owner."
+          },
+          "proposed": {
+            "type": "string",
+            "description": "When the finding questions a choice: the option you consider appropriate and why. Otherwise an empty string."
+          },
+          "ruling": {
+            "type": "string",
+            "description": "The URL of the owner ruling that covers this finding, when it clearly does and gives a reason; the finding is then advisory. Otherwise an empty string."
+          }
         },
-        "required": ["severity", "title", "location", "detail", "fix", "proposed", "ruling"],
+        "required": [
+          "severity",
+          "title",
+          "location",
+          "detail",
+          "fix",
+          "proposed",
+          "ruling"
+        ],
         "additionalProperties": false
       }
     },
-    "no_findings_reason": {"type": "string", "description": "Required when findings is empty: one or two sentences on why there is nothing to raise. Otherwise an empty string."},
-    "notes": {"type": "string", "description": "Anything useful that is not a finding, such as acceptance cases proven and manual checks that remain. Markdown. May be empty."}
+    "decisions_needed": {
+      "type": "array",
+      "description": "Questions only the owner can settle, each reported once here and not as a finding. A decision already open in the ledger goes here with its id.",
+      "items": {
+        "type": "object",
+        "properties": {
+          "ledger_id": {
+            "type": "string",
+            "description": "The ledger id, such as D7, when the decision is already in the ledger. Otherwise an empty string."
+          },
+          "question": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The question for the owner, in one or two plain sentences."
+          },
+          "options": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The realistic choices, each in a few words."
+          },
+          "location": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Where the document or code depends on the answer."
+          }
+        },
+        "required": [
+          "ledger_id",
+          "question",
+          "options",
+          "location"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "no_findings_reason": {
+      "type": "string",
+      "description": "Required when findings is empty: one or two sentences on why there is nothing to raise. Otherwise an empty string."
+    },
+    "notes": {
+      "type": "string",
+      "description": "Anything useful that is not a finding, such as acceptance cases proven and manual checks that remain. Markdown. May be empty."
+    }
   },
-  "required": ["persona", "stage", "reviewed", "verdict", "findings", "no_findings_reason", "notes"],
+  "required": [
+    "persona",
+    "stage",
+    "reviewed",
+    "verdict",
+    "findings",
+    "decisions_needed",
+    "no_findings_reason",
+    "notes"
+  ],
   "additionalProperties": false
 }

@@ -108,6 +108,48 @@ jobs:
           if-no-files-found: error
           overwrite: true
 
+  # Required check "Owner decisions". Fails while a decision the change depends on is open in the
+  # decisions ledger: the PR's intent/<change>/decisions.json, and the product ledger's decisions
+  # that name the change. Runs no model and no PR code; the ledger is read as data.
+  decisions:
+    name: Owner decisions
+    needs: identify
+    if: always() && !cancelled() && needs.identify.outputs.change != '' && needs.identify.outputs.kind != 'invalid'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    defaults:
+      run: {working-directory: project}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: project
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ inputs.harness-repository }}
+          ref: ${{ inputs.harness-ref }}
+          path: harness
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with: {python-version: '${{ inputs.python-version }}'}
+      - name: Check the decisions ledger
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_NUM: ${{ github.event.pull_request.number }}
+          GH_TOKEN: ${{ github.token }}
+          CHANGE: ${{ needs.identify.outputs.change }}
+          HARNESS_CHANGE_PREFIX: ${{ inputs.change-prefix }}
+        run: |
+          gh auth setup-git
+          git fetch --no-tags --depth=1 origin "refs/pull/$PR_NUM/head"
+          [[ "$(git rev-parse FETCH_HEAD)" == "$HEAD_SHA" ]]
+          ledger="$RUNNER_TEMP/decisions.json"
+          if git cat-file -e "$HEAD_SHA:intent/$CHANGE/decisions.json" 2>/dev/null; then
+            git show "$HEAD_SHA:intent/$CHANGE/decisions.json" > "$ledger"
+          fi
+          python3 ../harness/plugins/harness/automation/decisions.py check "$CHANGE" "$ledger"
+
   # Required check. Build PRs: verifier, reviewer, ethics-reviewer, principal-reviewer,
   # data-model-reviewer. PRs adding one intent: ethics-reviewer and principal-reviewer;
   # one spec or plan: those two and data-model-reviewer.
@@ -164,6 +206,10 @@ jobs:
           git diff --no-ext-diff --no-textconv "HEAD...$HEAD_SHA" > .stage-evidence/change.diff
           if [[ "$KIND" == gate ]]; then
             git show "$HEAD_SHA:intent/$CHANGE/$DOC.md" > .stage-evidence/document.md
+          fi
+          # The PR's copy of the change's decisions ledger, when it has one; stage.py reads it as data.
+          if git cat-file -e "$HEAD_SHA:intent/$CHANGE/decisions.json" 2>/dev/null; then
+            git show "$HEAD_SHA:intent/$CHANGE/decisions.json" > .stage-evidence/decisions.json
           fi
           python3 ../harness/plugins/harness/automation/rulings.py collect "$PR_NUM" .stage-evidence/rulings.json
       - uses: actions/download-artifact@v4

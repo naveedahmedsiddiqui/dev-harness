@@ -135,7 +135,7 @@ class RepoBase(Base):
 
     def answer(self, file, ask, rounds='0', review=None):
         calls = []
-        def fake(role, prompt, schema=None, extra=()):
+        def fake(role, prompt, schema=None, extra=(), options=None):
             calls.append((role, prompt))
             return ask(role)
         self.reviews = reviews = []

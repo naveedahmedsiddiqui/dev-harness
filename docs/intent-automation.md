@@ -35,7 +35,7 @@ The CLI selects each role with --agent, so it runs as the active agent for that 
 
 ## Self-check before a PR opens
 
-Before a spec, plan or build proposal is published, the reviewers on its stage's roster read the draft (all but the verifier, which needs CI evidence). If any of them blocks, the author gets their reports and revises the draft once, then the proposal is published. Findings that need an owner decision are recorded as open questions in the document, not decided. The PR review still runs in full; the self-check only means fewer findings reach it. Each round costs one run of each reviewer plus one revision, so a stage uses about two to three times the Claude budget it did. Set the `self-check-rounds` input to 0 to turn it off, or up to 3. The comment-answering workflow does the same with its fixes: after it applies them, the stage's reviewers read the fixed document or code, and if one blocks, the document's owner (by exact replacements) or the implementer revises before the fixes are pushed; a revision is held to the same files as the fixes. `address-comments.yml` has its own `self-check-rounds` input, default 1. The job summary shows each round's verdicts and the job log shows the reports. Owner rulings do not exist yet when the self-check runs, so the PR review can still raise points the owner later rules on.
+Before a spec, plan or build proposal is published, the reviewers on its stage's roster read the draft (all but the verifier, which needs CI evidence). If any of them blocks, the author gets their reports and revises the draft once, then the proposal is published. Questions that need an owner decision go into the decisions ledger as open decisions, not decided (see "Decisions ledger"). The PR review still runs in full; the self-check only means fewer findings reach it. Each round costs one run of each reviewer plus one revision, so a stage uses about two to three times the Claude budget it did. Set the `self-check-rounds` input to 0 to turn it off, or up to 3. The comment-answering workflow does the same with its fixes: after it applies them, the stage's reviewers read the fixed document or code, and if one blocks, the document's owner (by exact replacements) or the implementer revises before the fixes are pushed; a revision is held to the same files as the fixes. `address-comments.yml` has its own `self-check-rounds` input, default 1. The job summary shows each round's verdicts and the job log shows the reports. The self-check reads the ledger, so the rulings recorded there already count; rulings posted as PR comments come later, and only the PR review reads those.
 
 ## Calling the workflows
 
@@ -44,7 +44,7 @@ The project keeps short workflows that call these with `uses: <owner>/dev-harnes
 - `intent-flow.yml`, on push to main and on workflow_dispatch with a `change` input. Inputs: `change-prefix` (for example CT), `retry-change` (pass `${{ inputs.change }}`), `build-paths` (space-separated folders, each ending in /), `build-excluded-suffixes`, `build-instructions` (the same scope in words, for the implementer), `commit-name`, `claude-code-version`, `app-id`, and optionally `self-check-rounds` (default 1; see "Self-check before a PR opens"). Use `secrets: inherit`. The publish job reads SDLC_APP_PRIVATE_KEY from the `sdlc-publisher` environment (input `publisher-environment`).
 - `intent-review.yml`, on pull_request to main. Inputs: `change-prefix`, `check-command` (the project's tests and checks), `comment-marker` (hidden comment marker, kept per project), `claude-code-version`, and optionally `ignored-authors` (accounts whose rulings never count, such as the bot that opens PRs). Pass the secret CLAUDE_CODE_OAUTH_TOKEN. The calling job must grant `pull-requests: write` for the comment job.
 - `address-comments.yml`, on workflow_dispatch with a `pr` input. Inputs: `pr` (pass `${{ inputs.pr }}`), `change-prefix`, `build-paths`, `build-excluded-suffixes`, `build-instructions`, `comment-marker`, `commit-name`, `claude-code-version` and `app-id` as above, `ignored-authors` (accounts never answered), `max-threads` (default 10). Use `secrets: inherit`. The calling job must grant `pull-requests: read`. Set a concurrency group in the calling workflow, so two runs never answer the same thread. GitHub offers the workflow only once its file is on main.
-- `ruling-rerun.yml`, on `issue_comment` (types created and edited). Inputs: `review-workflow` (the file name of the project's review workflow, for example `intent-review.yml`) and `ignored-authors` as for the review. It needs no secrets. The calling job must grant `contents: read`, `actions: write` and `pull-requests: read`; GitHub refuses to start it with less. See "Owner rulings" below.
+- `ruling-rerun.yml`, on `issue_comment` (types created and edited). Inputs: `review-workflow` (the file name of the project's review workflow, for example `intent-review.yml`), `ignored-authors` as for the review, and optionally `app-id` and `publisher-environment`, the same as for intent-flow.yml, so that a ruling on a ledger decision is committed to the ledger. With `app-id` use `secrets: inherit`; without it, the workflow needs no secrets. The calling job must grant `contents: read`, `actions: write` and `pull-requests: read`; GitHub refuses to start it with less. See "Owner rulings" below.
 - `coverage-gate.yml`, as a job in the project's release workflow; make the production job need it. Inputs (all optional): `settings` (default `.claude/harness/coverage.json`), `python-version`, `node-version`, `coverage-version`, `c8-version`, `postgres-version` (default 17). It needs no secrets. See "Coverage gate" below.
 
 GitHub names checks from a called workflow `<calling job> / <job>`. If the calling job is `review`, require `review / assess` in the branch ruleset.
@@ -92,7 +92,7 @@ Every reviewer returns the same report: what it reviewed, a verdict, its finding
 |---|---|---|
 | pass | No findings | Passes |
 | concerns | Advisory findings only | Passes |
-| block | A blocking finding, or an item that needs the owner's ruling | Fails |
+| block | A blocking finding. A question only the owner can settle is listed under "Decisions for the owner" instead, and the Owner decisions check tracks it | Fails |
 | missing | The reviewer is on the roster but left no valid report | Fails |
 
 A verdict milder than its own findings is raised to match them. If one reviewer does not complete, the others still run.
@@ -110,6 +110,24 @@ An entry can also be an object that sets the reviewer's model, effort and budget
     python3 <harness>/plugins/harness/automation/summarize_reviews.py intent <reports folder>
 
 When a finding questions a choice, such as a platform, language, framework, data store or host, the reviewer also says what it proposes and why. The report shows it as **Proposed**.
+
+## Decisions ledger
+
+Each change keeps its owner questions in `intent/<change>/decisions.json`:
+
+    {"decisions": [{"id": "D1", "question": "Keep the reset bar after an identity is removed?",
+                    "options": ["Keep it", "Clear the link only"], "status": "open",
+                    "ruling": "", "ruled_by": "", "link": "", "changes": []}]}
+
+- **Writers add to it.** The designer and planner return new owner questions in a `decisions` field, never in the document. `stage.py` gives each the next id, saves the ledger beside the spec or plan, and writes the document's "Unresolved decisions and owners" section from the ledger, between generated markers. `decisions.py sync <change> <file>` rewrites that section by hand. A comment fix may not edit it.
+- **The owner rules with a PR comment** that starts with the id: `Ruling: D1 Clear the link only; the person can be invited again.` With `app-id` set, `ruling-rerun.yml` commits the ruling to the PR branch's ledger and the document's generated section (`rulings.py record`). That commit starts a new review. A ruling without an id works as described under "Owner rulings".
+- **To defer a decision,** rule it as deferred, for example `Ruling: D4 Decide in HP-010.` It is then ruled.
+- **Reviewers read the ledger** as data. A question only the owner can settle goes in their report's `decisions_needed`, not in a blocking finding. They block only when a draft decides an open question, or goes against a ruling.
+- **The "Owner decisions" check** (job `decisions` in intent-review.yml) fails while a decision the change depends on is open: every open decision in the PR's ledger, and each open decision in the product ledger (`intent/<PREFIX>-000-<name>/decisions.json`) whose `changes` lists the change. Make it a required check. It runs no model. Locally: `python3 <harness>/plugins/harness/automation/decisions.py check <change>`.
+
+## Models and effort
+
+`config/writers.json` sets the model and effort of each writer: designer, planner and implementer run on Opus at high effort. Each roster entry sets its reviewer's: Opus at medium effort. A project may override either in `.claude/harness/writers.json` (roles researcher, designer, planner, implementer) or `.claude/harness/roster.json`, with `model`, `effort` (low to max) and `budget_usd`. An unset option keeps Claude Code's default.
 
 ## Owner rulings
 

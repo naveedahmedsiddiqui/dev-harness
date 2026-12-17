@@ -3,6 +3,9 @@
 Usage: rulings.py collect PR OUT_FILE     save the PR's rulings as JSON for the reviewers
        rulings.py rerun PR COMMENT_ID WORKFLOW_FILE
                                           re-run the PR's latest review when that comment is a ruling
+       rulings.py record PR COMMENT_ID   when the ruling names a ledger decision ("Ruling: D7 ..."),
+                                          commit it to the PR branch's decisions.json and the generated
+                                          section of its spec or plan; prints recorded=true or false
 Env:   GITHUB_TOKEN, GITHUB_REPOSITORY
        HARNESS_IGNORED_AUTHORS  space-separated logins whose comments never count, e.g. a bot account
 
@@ -10,7 +13,8 @@ A comment counts as a ruling when it starts with "Ruling:" and its author is a p
 an app) with write access to the repository, is not the PR's author and is not ignored.
 A ruling is data for the reviewers: they decide whether it covers a finding and gives a reason.
 """
-import json, os, re, sys, time, urllib.error, urllib.request
+import base64, json, os, re, sys, time, urllib.error, urllib.parse, urllib.request
+import decisions as ledger
 
 API = os.environ.get('GITHUB_API_URL', 'https://api.github.com')
 PREFIX = re.compile(r'\A\s*ruling:\s*', re.I)
@@ -106,6 +110,86 @@ def load(path):
         sys.exit(f'{path} is not a list of rulings.')
     return value
 
+DECISION = re.compile(r'\A(D[1-9][0-9]{0,3})\b[\s:.,;-]*(.*)\Z', re.S)
+
+def decision_ruling(text):
+    """(decision id, ruling text) when a ruling names a ledger decision, else None."""
+    m = DECISION.match(text.strip())
+    if not m or not m.group(2).strip():
+        return None
+    return m.group(1), m.group(2).strip()
+
+def file_at(path, ref):
+    """(text, blob sha) of a file on the PR branch, or None when it is not there."""
+    try:
+        value = api('GET', f'/repos/{repo()}/contents/{urllib.parse.quote(path)}?ref={urllib.parse.quote(ref, safe="")}')
+    except urllib.error.HTTPError as e:
+        if e.code == 404:
+            return None
+        raise
+    if not isinstance(value, dict) or value.get('type') != 'file':
+        return None
+    return base64.b64decode(value['content']).decode('utf-8'), value['sha']
+
+def change_of(pr, details):
+    """The change folder the PR works on: the one intent/<change>/ its files or branch name."""
+    folders = set()
+    page = 1
+    while True:
+        batch = api('GET', f'/repos/{repo()}/pulls/{pr}/files?per_page=100&page={page}')
+        folders |= {f['filename'].split('/')[1] for f in batch if f['filename'].startswith('intent/') and f['filename'].count('/') >= 2}
+        if len(batch) < 100:
+            break
+        page += 1
+    m = re.fullmatch(r'automation/([A-Z][A-Z0-9]*-[0-9]+-[a-z0-9-]+)/[a-z]+-[a-f0-9]{12}', details['head']['ref'])
+    if m:
+        folders.add(m.group(1))
+    return folders.pop() if len(folders) == 1 else None
+
+def commit_files(branch, head_sha, files, message):
+    """One commit on branch with the files' new text, made through the Git data API."""
+    tree = [{'path': path, 'mode': '100644', 'type': 'blob',
+             'content': text} for path, text in files.items()]
+    base_tree = api('GET', f'/repos/{repo()}/git/commits/{head_sha}')['tree']['sha']
+    new_tree = api('POST', f'/repos/{repo()}/git/trees', {'base_tree': base_tree, 'tree': tree})['sha']
+    commit = api('POST', f'/repos/{repo()}/git/commits', {'message': message, 'tree': new_tree, 'parents': [head_sha]})['sha']
+    # Not forced: if the branch moved since head_sha was read, GitHub refuses, and nothing is lost.
+    api('PATCH', f'/repos/{repo()}/git/refs/heads/{urllib.parse.quote(branch, safe="/")}', {'sha': commit, 'force': False})
+    return commit
+
+def record(pr, comment_id):
+    """Write a ruling that names a ledger decision into the PR branch. Returns True when it did."""
+    details = api('GET', f'/repos/{repo()}/pulls/{pr}')
+    comment = api('GET', f'/repos/{repo()}/issues/comments/{comment_id}')
+    found = ruling(comment, Authors(details['user']['login']))
+    named = decision_ruling(found['text']) if found else None
+    if not named:
+        print('Not a ruling on a ledger decision. Nothing to record.')
+        return False
+    if details['state'] != 'open' or details['head']['repo']['full_name'] != repo():
+        print('The PR is not open, or its branch is in a fork. Nothing to record.')
+        return False
+    change = change_of(pr, details)
+    branch, sha = details['head']['ref'], details['head']['sha']
+    path = f'intent/{change}/{ledger.FILE}' if change else ''
+    current = file_at(path, sha) if change else None
+    if not current:
+        print(f'The PR has no decisions ledger for one change. {named[0]} was not recorded; the reviewers still read the ruling.')
+        return False
+    try:
+        entries = ledger.rule(ledger.parse(current[0], path), named[0], named[1], found['author'], found['url'])
+    except ledger.LedgerError as e:
+        print(f'{e} Nothing recorded; the reviewers still read the ruling.')
+        return False
+    files = {path: ledger.dumps(entries)}
+    for name in ('spec.md', 'plan.md'):
+        doc = file_at(f'intent/{change}/{name}', sha)
+        if doc and ledger.generated(doc[0]) is not None:
+            files[f'intent/{change}/{name}'] = ledger.place(doc[0], entries)
+    commit_files(branch, sha, files, f"{change}: record the owner's ruling on {named[0]}\n\nRuling by {found['author']}: {found['url']}")
+    print(f'Recorded the ruling on {named[0]} in {", ".join(files)}.')
+    return True
+
 def rerun(pr, comment_id, workflow):
     if not re.fullmatch(r'[A-Za-z0-9_.-]+\.ya?ml', workflow):
         sys.exit('Give the review workflow as a file name, e.g. intent-review.yml.')
@@ -138,5 +222,10 @@ if __name__ == '__main__':
         collect(sys.argv[2], sys.argv[3])
     elif len(sys.argv) == 5 and sys.argv[1] == 'rerun':
         rerun(*sys.argv[2:])
+    elif len(sys.argv) == 4 and sys.argv[1] == 'record':
+        done = record(*sys.argv[2:])
+        if os.environ.get('GITHUB_OUTPUT'):
+            with open(os.environ['GITHUB_OUTPUT'], 'a') as out:
+                print(f'recorded={"true" if done else "false"}', file=out)
     else:
         sys.exit(__doc__)
