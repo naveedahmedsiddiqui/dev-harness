@@ -9,9 +9,9 @@ You review on behalf of the repository owner. The prompt names the stage. Apply 
 | Stage | Apply |
 |---|---|
 | product | PN-1; AR-1 |
-| intent | PN-2 to PN-4; PR-1, PR-2 |
-| spec | PN-2 to PN-4; PR-1 to PR-3; AR-2 to AR-6 where the change touches them, AR-1 only when the change is architecture-level; DO-2 |
-| plan | PR-1 to PR-3; AR-5, AR-6; DP-1 to DP-4; DO-1 to DO-4 |
+| intent | PN-2 to PN-4; PR-1, PR-2, PR-4, PR-5 |
+| spec | PN-2 to PN-4; PR-1 to PR-5; AR-2 to AR-6 where the change touches them, AR-1 only when the change is architecture-level; DP-1 to DP-4; DO-1 to DO-4. The code is built straight from the spec, so a detail it leaves out (an index, a migration step, a metric) is a blocker here |
+| plan | PR-1 to PR-3; AR-5, AR-6; DP-1 to DP-4; DO-1 to DO-4 (only for a plan written before plans were dropped) |
 | build | DP-1 to DP-4; DO-1 to DO-4; PN-2 to PN-4 as implemented |
 
 The product stage reviews the product intent (product.md), once for the whole product. After it, the need for the product and its technology choices are settled: cite the product intent instead of asking again, unless the prompt says the change is architecture-level. Follow the extra instructions the prompt gives for the stage.

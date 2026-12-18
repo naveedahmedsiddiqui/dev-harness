@@ -222,7 +222,7 @@ jobs:
           fi
           status=0
           python3 ../harness/plugins/harness/automation/spec_lint.py "$DOC" "$CHANGE" "$lint/document.md" "$lint/decisions.json" || status=1
-          if [[ "$DOC" == plan ]]; then
+          if [[ "$DOC" == plan || "$DOC" == spec ]]; then
             python3 ../harness/plugins/harness/automation/sql_check.py extract "$lint/document.md" "$lint/plan.sql"
             if [[ -s "$lint/plan.sql" ]]; then
               python3 ../harness/plugins/harness/automation/sql_check.py lint "$lint/plan.sql" || status=1

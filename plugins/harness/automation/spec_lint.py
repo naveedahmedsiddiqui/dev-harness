@@ -15,7 +15,8 @@ The rules come from config/lint.json; a project may replace any key in .claude/h
   spec.acceptance          regex; group 1 is an acceptance case ID, such as A4.6, matched on list lines
   spec.schema_heading      text in the heading of the section that defines tables
   plan.required_sections   headings the plan must have
-  plan.require_sql         true: the plan must carry its migration as one or more ```sql blocks
+  spec.require_sql         true: the spec must carry its schema as one or more ```sql blocks
+  plan.require_sql         the same, for a plan written before plans were dropped
   entities                 names each spec must define, as `name` in backticks or in a mermaid diagram, such as the build plan's tables
   settings.contract        file listing the settings the release allows, such as CLAUDE.md
   settings.pattern         regex; group 1 is a setting name, matched in the document
@@ -176,8 +177,8 @@ def lint(kind, text, change, ledger_entries=None, rules=None, product=()):
         for entity in rules.get('entities', []):
             if f'`{entity}`' not in text and not re.search(r'(?<![\w-])' + re.escape(entity) + r'(?![\w-])', diagrams, re.I):
                 add('LINT-6', 1, f'the build plan\'s entity {entity} is not defined in the spec (name it as `{entity}` or in the ERD, with its table or the change that creates it).')
-    if kind == 'plan' and own.get('require_sql') and not re.search(r'^```sql\s*$', text, re.M):
-        add('LINT-10', 1, 'the plan has no ```sql block with its migration.')
+    if own.get('require_sql') and not re.search(r'^```sql\s*$', text, re.M):
+        add('LINT-10', 1, f'the {kind} has no ```sql block with its schema.')
     # Decision references.
     for n, line in enumerate(lines, 1):
         for i in re.findall(r'\bdecision (D[1-9][0-9]{0,3})\b', line):
@@ -203,7 +204,7 @@ def lint(kind, text, change, ledger_entries=None, rules=None, product=()):
 CODES = {'LINT-1': 'required sections', 'LINT-2': 'every requirement has an acceptance case',
          'LINT-3': 'no ID defined twice', 'LINT-4': 'references resolve', 'LINT-5': 'decisions section matches the ledger',
          'LINT-6': 'build-plan entities defined', 'LINT-7': 'tables have a primary key', 'LINT-8': 'no duplicate columns',
-         'LINT-9': 'foreign keys say ON DELETE', 'LINT-10': 'plan carries its SQL migration',
+         'LINT-9': 'foreign keys say ON DELETE', 'LINT-10': 'the spec carries its SQL schema',
          'LINT-11': 'settings are in the release contract', 'LINT-12': 'the spec lists the intents it carries'}
 
 def report(kind, change, problems):

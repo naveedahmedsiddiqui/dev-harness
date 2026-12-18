@@ -8,12 +8,13 @@ Use a protected main branch. A human approves a PR, then GitHub merges the first
 
 ## Intents are an append-only history
 
-One intent goes through four PRs, each reviewed, each merged by the owner:
+One intent goes through three PRs, each reviewed, each merged by the owner:
 
 1. **Intent PR.** A person adds `intent/<change>/intent.md` (`/harness:capture-intent`). The ethics and principal reviewers check it against the product intent, the earlier intents, the product spec and the reference plan. Each departure the intent does not name under "Replaces", and no ruling settles, is a question for the owner (PR-5) and blocks until it is named or ruled.
-2. **Spec PR.** When the intent merges, the researcher and the designer update `spec/spec.md` in place to carry it, and append a dated amendment to the reference plan, in one PR. Lint checks the spec, and the spec roster reviews it.
-3. **Plan PR.** When the spec merges with the change under "Intents applied", the planner plans what the change adds or alters (`intent/<change>/plan.md`), with its migration draft checked by Lint.
-4. **Code PR.** When the plan merges, the implementer changes the code and the database migration; the project's checks and the build roster review it. Its merge completes the intent.
+2. **Spec PR.** When the intent merges, the researcher and the designer update `spec/spec.md` in place to carry it, and append a dated amendment to the reference plan, in one PR. The spec is fully detailed, because the code is built straight from it: every table, column, constraint and index, the schema as SQL, each endpoint, screen, error, setting, metric and alert, and the acceptance cases. Lint checks it and applies its SQL to a throwaway Postgres, and the spec roster reviews it; a missing detail, such as an index for a new foreign key, blocks here.
+3. **Code PR.** When the spec merges with the change under "Intents applied", the implementer changes the code, the database migration and the tests. The PR description carries a **change summary** the implementer writes for the reviewers (what changed and which requirements each part meets); it is not a file in the project. The project's checks and the build roster review it. Its merge completes the intent.
+
+There is no plan stage. A `plan.md` merged before plans were dropped still starts its change's build.
 
 - **The product intent is the first intent.** It defines the product. Every later change to the product, a new feature or a change in behaviour, is a new intent.
 - **A merged intent never changes.** Not the product intent, not a later intent: no correction, no answer to an open question, no update to match a ruling. A change that reverses or conflicts with an earlier intent is a new intent that names the earlier intent and what it replaces. The latest intent wins.
@@ -28,8 +29,7 @@ One intent goes through four PRs, each reviewed, each merged by the owner:
 |---|---|---|
 | Author starts a change in Desktop | Main Claude session, explicitly invoke /harness:capture-intent | Human opens the intent PR |
 | First intent.md merges | researcher followed by designer, with research passed into design | Spec PR: `spec/spec.md` updated to carry the intent |
-| The spec merges with a new change under "Intents applied" | planner, for that change | Plan PR |
-| First plan.md merges | implementer | Code and tests PR |
+| The spec merges with a new change under "Intents applied" | implementer, for that change | Code and tests PR, with a change summary in its description |
 | A PR that adds one intent.md or plan.md, changes the spec for one change, or corrects the spec or one plan, opens or changes | harness:ethics-reviewer, then harness:principal-reviewer, then for a spec or plan harness:data-model-reviewer, in the assess job | Pass or fail in the required assess check, with a summary table and the reports in the run summary and PR comments |
 | Implementation PR opens, reopens or changes | The project's test command, then verifier, reviewer, harness:ethics-reviewer, harness:principal-reviewer and harness:data-model-reviewer in fresh sessions | Pass or fail in the required assess check, with a summary table and the reports in the run summary and PR comments |
 

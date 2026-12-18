@@ -1,8 +1,11 @@
 """Emit one GitHub matrix row per newly accepted artifact on protected main.
 
-Usage: route.py BEFORE AFTER      (push: stages for newly added intents and plans, and for each change
-                                   the product spec newly lists under "Intents applied")
+Usage: route.py BEFORE AFTER      (push: the design for each newly added intent, and the build for each
+                                   change the product spec newly lists under "Intents applied")
        route.py --retry CHANGE    (manual retry: the stage after CHANGE's latest document)
+
+There is no plan stage: the spec is detailed enough to build from, and the build PR carries a change
+summary for its reviewers. A plan.md merged before this (a change already in flight) still starts its build.
 """
 import json, os, re, subprocess, sys
 from pathlib import Path
@@ -14,7 +17,7 @@ if not re.fullmatch(r'[A-Z][A-Z0-9]*', prefix):
 change_id = prefix + r'-[0-9]+-[a-z0-9]+(?:-[a-z0-9]+)*'
 pattern = re.compile(r'intent/(' + change_id + r')/(intent|plan)\.md')
 order = ['intent', 'spec', 'plan']
-next_stage = {'intent': 'design', 'spec': 'plan', 'plan': 'build'}
+next_stage = {'intent': 'design', 'spec': 'build', 'plan': 'build'}
 
 def spec_at(commit=None):
     """The product spec in the working tree, or at a commit; '' when there is none."""
@@ -43,7 +46,7 @@ if sys.argv[1] == '--retry':
     change = sys.argv[2]
     if not re.fullmatch(change_id, change):
         sys.exit('Invalid change ID: ' + change)
-    accepted = [a for a in order if present(change, a)]
+    accepted = [a for a in order if present(change, a) and (a != 'plan' or present(change, 'spec'))]
     if not accepted:
         sys.exit('No accepted documents for ' + change)
     require_upstream(change, accepted[-1])

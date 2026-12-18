@@ -133,5 +133,18 @@ class SelfCheckTests(unittest.TestCase):
         staged = subprocess.run(['git', 'diff', '--cached', '--name-only'], check=True, text=True, stdout=subprocess.PIPE).stdout
         self.assertNotIn('.self-check', staged)
 
+    def test_a_build_follows_the_spec_and_leaves_a_change_summary_outside_the_project(self):
+        subprocess.run(['git', 'init', '-q'], check=True)
+        Path('spec').mkdir()
+        Path(spec_doc.PATH).write_text(published('# Spec'), encoding='utf-8')
+        out = Path(tempfile.mkdtemp()) / 'change-summary.md'
+        with mock.patch.dict(os.environ, {'HARNESS_CHANGE_SUMMARY': str(out)}):
+            self.run_stage('build')
+        first = [p for r, p in self.calls if r == 'implementer'][0]
+        self.assertIn(spec_doc.PATH, first)
+        self.assertNotIn('plan.md', first)
+        self.assertTrue(out.read_text(encoding='utf-8').strip())
+        self.assertFalse(Path('change-summary.md').exists())
+
 if __name__ == '__main__':
     unittest.main()

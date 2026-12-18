@@ -142,19 +142,22 @@ jobs:
           HARNESS_SELF_CHECK_ROUNDS: ${{ inputs.self-check-rounds }}
           HARNESS_BUILD_CHECK_COMMAND: ${{ inputs.check-command }}
           HARNESS_REFERENCE_PLAN: ${{ inputs.reference-plan }}
+          # The build's change summary for the PR description; outside the project, so it is not committed.
+          HARNESS_CHANGE_SUMMARY: ${{ runner.temp }}/proposal/change-summary.md
         run: |
+          mkdir -p "$RUNNER_TEMP/proposal"
           if [[ -z "$CLAUDE_CODE_OAUTH_TOKEN" ]]; then
             echo "::error::CLAUDE_CODE_OAUTH_TOKEN is empty. Save it as a repository secret, and use secrets: inherit in the project's intent-flow.yml."
             exit 1
           fi
           python3 ../harness/plugins/harness/automation/stage.py "$STAGE" "$CHANGE"
           git add -A
-          git diff --cached --binary --no-ext-diff > "$RUNNER_TEMP/proposal.patch"
-          test -s "$RUNNER_TEMP/proposal.patch"
+          git diff --cached --binary --no-ext-diff > "$RUNNER_TEMP/proposal/proposal.patch"
+          test -s "$RUNNER_TEMP/proposal/proposal.patch"
       - uses: actions/upload-artifact@v4
         with:
           name: proposal-${{ matrix.change }}-${{ github.sha }}
-          path: ${{ runner.temp }}/proposal.patch
+          path: ${{ runner.temp }}/proposal/
           overwrite: true
           retention-days: 7
 
@@ -221,6 +224,10 @@ jobs:
           fi
           body="$RUNNER_TEMP/body.md"
           echo "Source: $GITHUB_SHA. Approved artifacts: intent/$CHANGE/. Stage: $STAGE. Review the proposed changes and required checks." > "$body"
+          # A build's change summary, written by the implementer for the reviewers.
+          if [[ -s "$RUNNER_TEMP/proposal/change-summary.md" ]]; then
+            { echo; echo "## Change summary"; echo; cat "$RUNNER_TEMP/proposal/change-summary.md"; } >> "$body"
+          fi
           # The self-check's open blockers, advisories and owner questions, from the findings file in the proposal.
           case "$STAGE" in design) review=spec ;; *) review="$STAGE" ;; esac
           if git show ":intent/$CHANGE/review/$review-findings.json" > "$RUNNER_TEMP/findings.json" 2>/dev/null; then

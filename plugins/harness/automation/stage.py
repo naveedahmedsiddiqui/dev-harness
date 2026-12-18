@@ -455,6 +455,34 @@ def tree():
     subprocess.run(['git', 'add', '-A', '--', '.', f':(exclude){SELF_CHECK}'], check=True)
     return subprocess.run(['git', 'write-tree'], check=True, text=True, stdout=subprocess.PIPE).stdout.strip()
 
+SUMMARY_SCHEMA = {'type': 'object', 'properties': {'summary': {'type': 'string', 'minLength': 1, 'description':
+    'The change summary for the PR description, in Markdown: what changed in the code, the database (each migration '
+    'and what it does to which table) and the tests, grouped by area, and which spec requirements and acceptance cases '
+    'each part meets. Plain statements of what the diff does, not claims that it works.'}},
+    'required': ['summary'], 'additionalProperties': False}
+
+def write_change_summary(context, change, spec):
+    """Ask the implementer to summarize the finished change for the PR description.
+
+    It goes to HARNESS_CHANGE_SUMMARY, a file outside the project, which the publisher adds to the PR
+    body. The change summary helps reviewers; it is not a document in the project."""
+    out = os.environ.get('HARNESS_CHANGE_SUMMARY', '').strip()
+    if not out:
+        return
+    diff = working_diff()
+    SELF_CHECK.mkdir(exist_ok=True)
+    try:
+        (SELF_CHECK/'change.diff').write_text(diff, encoding='utf-8')
+        reply = ask('implementer', context + f'Your change for {change} is finished; its diff is in {SELF_CHECK}/change.diff. '
+                    f'Do not edit any file. Write the change summary for the reviewers, against {spec}.',
+                    SUMMARY_SCHEMA, options=writer_options('implementer'))
+        text = reply.get('summary', '') if isinstance(reply, dict) else str(reply)
+    except (SystemExit, Exception) as e:
+        text = f'The implementer did not write a change summary ({failure_reason(e)}). Read the diff.'
+    finally:
+        shutil.rmtree(SELF_CHECK, ignore_errors=True)
+    Path(out).write_text(text.strip() + '\n', encoding='utf-8')
+
 def self_check_build(context, prompt, change=''):
     """The build's self-check, in the same rounds as a document's; the implementer edits in place."""
     items, asked, rounds = [], [], 0
@@ -504,7 +532,12 @@ def main(stage,change):
         # The project states where the implementer may edit; scope.py enforces the same paths.
         rules = os.environ.get('HARNESS_BUILD_INSTRUCTIONS','').strip()
         if not rules: sys.exit('Set HARNESS_BUILD_INSTRUCTIONS to the build scope for the implementer.')
-        prompt = context+'Implement plan.md. '+rules
+        spec = (f'the product spec {spec_doc.PATH}' if change in spec_doc.applied(
+            Path(spec_doc.PATH).read_text(encoding='utf-8') if Path(spec_doc.PATH).is_file() else '') else f'{folder}/spec.md')
+        legacy = (folder/'plan.md').is_file()
+        prompt = (context + f'Implement what {change}\'s intent adds to or changes in {spec}: the code, the database '
+                  'migration and the tests, exactly as the spec details them. Earlier changes built the rest. '
+                  + (f'{folder}/plan.md, written before plans were dropped, says how. ' if legacy else '') + rules)
         reply = ask('implementer',prompt,options=writer_options('implementer'))
         # Keep the implementer's own account in the job log and summary: if it makes no
         # edits, the empty-patch failure that follows would otherwise have no explanation.
@@ -512,6 +545,7 @@ def main(stage,change):
         summary_note('## implementer reply\n\n'+reply+'\n')
         check_build(prompt)
         self_check_build(context, prompt, change)
+        write_change_summary(context, change, spec)
         return
     if stage in ('design','plan'):
         # The design step rewrites the one product spec to carry this change; a plan is the change's own.
@@ -551,6 +585,11 @@ def main(stage,change):
                 task += (f' The reference plan {plan} is the owner\'s original plan, kept for reference: never rewrite it. '
                          'In "plan_amendment", say what this intent adds to it or changes in it, by section; the harness '
                          'appends that as a dated amendment.')
+            task += (' The code is built straight from the spec, with no plan in between, so leave nothing to decide later: '
+                     'every table and column this change adds or alters with its type, constraints, foreign keys and their '
+                     'ON DELETE, and an index for each foreign key and each query filter; the complete schema as ```sql '
+                     'blocks in the schema section; each endpoint, screen, error, setting, metric and alert; and the '
+                     'acceptance cases the tests prove.')
             author, prompt = 'designer', context+task+deliver+' Research notes follow.\n'+findings
         else:
             spec_note = (f' The product spec {spec_doc.PATH} describes the whole product; plan only what {change}\'s intent '

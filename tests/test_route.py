@@ -47,11 +47,11 @@ class RouteTests(unittest.TestCase):
         after = self.commit({'intent/CT-001-status/intent.md': '# i\n'})
         self.assertEqual(self.route(before, after)[1], [{'change': 'CT-001-status', 'stage': 'design'}])
 
-    def test_a_change_the_spec_newly_carries_starts_its_plan(self):
+    def test_a_change_the_spec_newly_carries_starts_its_build(self):
         before = self.commit({'intent/CT-001-status/intent.md': '# i\n', 'intent/CT-002-more/intent.md': '# m\n',
                               spec_doc.PATH: spec('# Spec', 'CT-001-status')})
         after = self.commit({spec_doc.PATH: spec('# Spec, more', 'CT-001-status', 'CT-002-more')})
-        self.assertEqual(self.route(before, after)[1], [{'change': 'CT-002-more', 'stage': 'plan'}])
+        self.assertEqual(self.route(before, after)[1], [{'change': 'CT-002-more', 'stage': 'build'}])
 
     def test_a_spec_correction_starts_nothing(self):
         before = self.commit({'intent/CT-001-status/intent.md': '# i\n', spec_doc.PATH: spec('# Spec', 'CT-001-status')})
@@ -79,7 +79,7 @@ class RouteTests(unittest.TestCase):
         self.commit({'intent/CT-001-status/intent.md': '# i\n'})
         self.assertEqual(self.route('--retry', 'CT-001-status')[1], [{'change': 'CT-001-status', 'stage': 'design'}])
         self.commit({spec_doc.PATH: spec('# Spec', 'CT-001-status')})
-        self.assertEqual(self.route('--retry', 'CT-001-status')[1], [{'change': 'CT-001-status', 'stage': 'plan'}])
+        self.assertEqual(self.route('--retry', 'CT-001-status')[1], [{'change': 'CT-001-status', 'stage': 'build'}])
 
 if __name__ == '__main__':
     unittest.main()
