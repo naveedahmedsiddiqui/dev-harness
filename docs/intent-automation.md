@@ -4,7 +4,16 @@ The harness turns approved stage documents into proposals for human review, and 
 
 ## What counts as approval
 
-Use a protected main branch. A human approves a PR, then GitHub merges the first version of exactly one stage document for that change. Status text inside a Markdown file has no authority. Each new document for a given change belongs in a separate PR. The router supports distinct changes in one push. Editing existing records does not regenerate downstream work. Review downstream documents manually if upstream requirements change, or start a new intent for a new scope. The initial repository import is ignored.
+Use a protected main branch. A human approves a PR, then GitHub merges the first version of exactly one stage document for that change. Status text inside a Markdown file has no authority. Each new document for a given change belongs in a separate PR. The router supports distinct changes in one push. The initial repository import is ignored.
+
+## Intents are an append-only history
+
+- **The product intent is the first intent.** It defines the product. Every later change to the product, a new feature or a change in behaviour, is a new intent.
+- **A merged intent never changes.** Not the product intent, not a later intent: no correction, no answer to an open question, no update to match a ruling. A change that reverses or conflicts with an earlier intent is a new intent that names the earlier intent and what it replaces. The latest intent wins.
+- **Intents may contradict each other; the spec may not.** The intents record what was asked and when. The spec states what the product does now: the combined result of every merged intent and ruling, with no contradictions. The app follows the spec.
+- **CI enforces it.** A PR that changes or deletes an intent or product intent already on main fails assess with the reason. Before an intent merges, its own PR may change it freely.
+- **Questions an intent leaves open** go to the decisions ledger, or into the later intent that settles them, never back into the merged intent.
+- **Corrections to a spec or plan** are reviewed as that stage: a PR that adds no stage document and changes one existing spec or plan gets the same review it had when it was added. A correction never changes behaviour an intent did not ask for; that needs a new intent. Changing an accepted spec or plan does not regenerate later stages.
 
 | Event on GitHub | Role started by CI | Result |
 |---|---|---|
@@ -12,7 +21,7 @@ Use a protected main branch. A human approves a PR, then GitHub merges the first
 | First intent.md merges | researcher followed by designer, with research passed into design | Spec PR |
 | First spec.md merges | planner | Plan PR |
 | First plan.md merges | implementer | Code and tests PR |
-| A PR that adds one intent.md, spec.md or plan.md opens or changes | harness:ethics-reviewer, then harness:principal-reviewer, then for a spec or plan harness:data-model-reviewer, in the assess job | Pass or fail in the required assess check, with a summary table and the reports in the run summary and PR comments |
+| A PR that adds one intent.md, spec.md or plan.md, or corrects one existing spec.md or plan.md, opens or changes | harness:ethics-reviewer, then harness:principal-reviewer, then for a spec or plan harness:data-model-reviewer, in the assess job | Pass or fail in the required assess check, with a summary table and the reports in the run summary and PR comments |
 | Implementation PR opens, reopens or changes | The project's test command, then verifier, reviewer, harness:ethics-reviewer, harness:principal-reviewer and harness:data-model-reviewer in fresh sessions | Pass or fail in the required assess check, with a summary table and the reports in the run summary and PR comments |
 
 All nine roles are plugin agents. They use shared skills as `harness:<skill>`, and two skills that **each project must supply** in `.claude/skills/`: `brand` (product name, vocabulary, wording rules) and `security` (the project's own security limits, on top of harness:security-standards). Short files are fine. CI stops if one is missing. The desktop skips a missing skill without a warning.
@@ -73,7 +82,7 @@ Each source merge produces a deterministic branch and PR. Rerun a failed Actions
 
 PR verification uses the GitHub merge result for tests, the project's base-branch skills and documents, and this harness's agents, scripts and plugin for assessment. A mid-run PR head change aborts that assessment; the new synchronize event starts another. Tests and role verdicts must pass. Reviewers see manual verification gaps in the report. A successful check does not constitute human sign-off.
 
-Stage-document PRs get the same treatment. classify.py gives a same-repo PR the build review when it comes from a generated build branch. A same-repo PR that adds exactly one intent, spec or plan document gets the gate review. The gate reviews the PR's copy of that document against the upstream records already on main. Adding documents for two stages or changes in one PR fails assess. So does a PR that cannot be classified. A PR from a fork is never reviewed by a model. If a persona fails a document, fix the document in the same PR, or rule on the finding: record the ruling in the document, or post it as a PR comment (see "Owner rulings"). A push or a ruling comment reruns the check. The personas accept a recorded ruling only for the item it names.
+Stage-document PRs get the same treatment. classify.py gives a same-repo PR the build review when it comes from a generated build branch. A same-repo PR that adds exactly one intent, spec or plan document gets the gate review. The gate reviews the PR's copy of that document against the upstream records already on main. Adding documents for two stages or changes in one PR fails assess, and so does correcting two existing ones; split them. So does a PR that cannot be classified, and a PR that changes or deletes an intent already on main (see "Intents are an append-only history"). A PR from a fork is never reviewed by a model. If a persona fails a document, fix the document in the same PR, or rule on the finding: record the ruling in the document, or post it as a PR comment (see "Owner rulings"). A push or a ruling comment reruns the check. The personas accept a recorded ruling only for the item it names.
 
 ## The product intent
 

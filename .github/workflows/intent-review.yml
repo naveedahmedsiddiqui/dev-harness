@@ -55,6 +55,7 @@ jobs:
       change: ${{ steps.id.outputs.change }}
       kind: ${{ steps.id.outputs.kind }}
       doc: ${{ steps.id.outputs.doc }}
+      reason: ${{ steps.id.outputs.reason }}
     defaults:
       run: {working-directory: project}
     steps:
@@ -245,8 +246,13 @@ jobs:
       - name: Refuse a PR that could not be classified
         if: needs.identify.result != 'success' || needs.identify.outputs.kind == 'invalid'
         working-directory: .
+        env: {REASON: '${{ needs.identify.outputs.reason }}'}
         run: |
-          echo "::error::The PR could not be classified, or it adds stage documents for more than one stage or change. Put each product intent, intent, spec or plan in its own PR."
+          if [[ "$REASON" == append-only ]]; then
+            echo "::error::The PR changes or deletes an intent or the product intent that is already on main. Intents are an append-only history: never edit a merged intent. Capture the change, even one that reverses an earlier intent, as a new intent; the spec then carries the combined result."
+          else
+            echo "::error::The PR could not be classified, or it adds stage documents for more than one stage or change, or changes more than one existing spec or plan. Put each product intent, intent, spec or plan in its own PR."
+          fi
           exit 1
       - uses: actions/checkout@v4
         with:
