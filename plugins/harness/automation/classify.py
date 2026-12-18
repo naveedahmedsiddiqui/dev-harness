@@ -5,8 +5,11 @@ Usage: classify.py BASE HEAD BRANCH SAME_REPO
 Writes change=, kind= and doc= to GITHUB_OUTPUT:
   kind=build    generated implementation branch automation/<change>/build-<sha12>
   kind=gate     the PR adds exactly one stage document intent/<change>/{intent,spec,plan}.md,
-                or the product intent intent/<PREFIX>-000-<name>/product.md (doc=product)
-  kind=invalid  the PR adds stage documents for more than one stage or change
+                or the product intent intent/<PREFIX>-000-<name>/product.md (doc=product);
+                or it adds none and changes exactly one that already exists, which gets the
+                same review as when it was added
+  kind=invalid  the PR adds stage documents for more than one stage or change, or adds none
+                and changes more than one
   (empty)       nothing to review, including every PR from a fork
 """
 import os, re, subprocess, sys
@@ -24,9 +27,13 @@ def classify(base, head, branch, same_repo):
     m = build_branch.fullmatch(branch)
     if m:
         return {'change': m.group(1), 'kind': 'build'}
-    paths = subprocess.check_output(['git','diff','--no-renames','--diff-filter=A','--name-only','-z',
-                                     f'{base}...{head}','--','intent/']).decode().split('\0')
-    docs = [tuple(g for g in m.groups() if g) for m in map(document.fullmatch, paths) if m]
+    def changed(kinds):
+        paths = subprocess.check_output(['git','diff','--no-renames',f'--diff-filter={kinds}','--name-only','-z',
+                                         f'{base}...{head}','--','intent/']).decode().split('\0')
+        return [tuple(g for g in m.groups() if g) for m in map(document.fullmatch, paths) if m]
+    # A document the PR adds decides the review. With none added, an edit to one that already
+    # exists (a fix, an owner ruling, a later correction) is reviewed as that document's stage.
+    docs = changed('A') or changed('M')
     if not docs:
         return {}
     if len(docs) > 1:

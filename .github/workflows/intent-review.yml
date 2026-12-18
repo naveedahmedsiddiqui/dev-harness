@@ -246,7 +246,7 @@ jobs:
         if: needs.identify.result != 'success' || needs.identify.outputs.kind == 'invalid'
         working-directory: .
         run: |
-          echo "::error::The PR could not be classified, or it adds stage documents for more than one stage or change. Put each product intent, intent, spec or plan in its own PR."
+          echo "::error::The PR could not be classified, or it adds stage documents for more than one stage or change, or changes more than one existing one. Put each product intent, intent, spec or plan in its own PR."
           exit 1
       - uses: actions/checkout@v4
         with:

@@ -166,5 +166,40 @@ class ClassifyTests(Base):
         self.assertEqual(classify.classify(base, 'HEAD', 'feature', 'true'),
                          {'change': 'CT-000-claimtrack', 'kind': 'gate', 'doc': 'product'})
 
+    def commit(self, files):
+        for name, text in files.items():
+            Path(name).parent.mkdir(parents=True, exist_ok=True)
+            Path(name).write_text(text, encoding='utf-8')
+        self.git('add', '-A')
+        self.git('commit', '-q', '-m', 'change')
+        return self.git('rev-parse', 'HEAD')
+
+    def test_an_edit_to_an_existing_document_is_reviewed_as_its_stage(self):
+        self.git('init', '-q')
+        spec, intent = 'intent/CT-001-status/spec.md', 'intent/CT-001-status/intent.md'
+        base = self.commit({spec: '# spec\n', intent: '# intent\n', 'README.md': 'x'})
+        self.commit({spec: '# spec, fixed\n', 'README.md': 'y'})
+        self.assertEqual(classify.classify(base, 'HEAD', 'feature', 'true'),
+                         {'change': 'CT-001-status', 'kind': 'gate', 'doc': 'spec'})
+
+    def test_an_added_document_wins_over_edits(self):
+        self.git('init', '-q')
+        base = self.commit({'intent/CT-001-status/intent.md': '# intent\n'})
+        self.commit({'intent/CT-001-status/intent.md': '# intent, ruled\n', 'intent/CT-001-status/spec.md': '# spec\n'})
+        self.assertEqual(classify.classify(base, 'HEAD', 'feature', 'true'),
+                         {'change': 'CT-001-status', 'kind': 'gate', 'doc': 'spec'})
+
+    def test_edits_to_two_documents_must_be_split(self):
+        self.git('init', '-q')
+        base = self.commit({'intent/CT-001-status/intent.md': '# i\n', 'intent/CT-001-status/spec.md': '# s\n'})
+        self.commit({'intent/CT-001-status/intent.md': '# i2\n', 'intent/CT-001-status/spec.md': '# s2\n'})
+        self.assertEqual(classify.classify(base, 'HEAD', 'feature', 'true'), {'change': 'invalid', 'kind': 'invalid'})
+
+    def test_other_files_alone_still_get_no_review(self):
+        self.git('init', '-q')
+        base = self.commit({'intent/CT-001-status/intent.md': '# i\n', 'intent/CT-001-status/build-notes.md': 'a'})
+        self.commit({'intent/CT-001-status/build-notes.md': 'b', 'CLAUDE.md': 'rules'})
+        self.assertEqual(classify.classify(base, 'HEAD', 'feature', 'true'), {})
+
 if __name__ == '__main__':
     unittest.main()
