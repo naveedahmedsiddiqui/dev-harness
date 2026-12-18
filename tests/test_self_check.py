@@ -71,6 +71,20 @@ class SelfCheckTests(unittest.TestCase):
         self.assertIn(published('# Spec\nfirst'), self.seen_drafts)
         self.assertFalse(stage.SELF_CHECK.exists())
 
+    def test_the_design_appends_a_dated_amendment_to_the_reference_plan(self):
+        Path('docs').mkdir()
+        Path('docs', 'plan.md').write_text('# Original plan\nKeep this.\n', encoding='utf-8')
+        self.drafts = [{'document': '# Spec\nfirst', 'plan_amendment': 'Section 4: adds a status field.'}]
+        with mock.patch.dict(os.environ, {'HARNESS_REFERENCE_PLAN': 'docs/plan.md'}):
+            self.run_stage('design')
+        designer = [p for r, p in self.calls if r == 'designer'][0]
+        self.assertIn('plan_amendment', designer)
+        plan = Path('docs', 'plan.md').read_text(encoding='utf-8')
+        self.assertTrue(plan.startswith('# Original plan\nKeep this.\n'))
+        self.assertIn('## Amendments', plan)
+        self.assertRegex(plan, r'### \d{4}-\d{2}-\d{2}: ' + CHANGE + r'\n\nSection 4: adds a status field.')
+        self.assertEqual(Path(spec_doc.PATH).read_text(encoding='utf-8'), published('# Spec\nfirst'))
+
     def test_a_blocking_reviewer_gets_one_revision(self):
         self.drafts = ['# Spec\nfirst', {'edits': [{'old_text': 'first', 'new_text': 'revised'}], 'decisions': []}]
         self.verdicts['principal-reviewer'] = [report('block', [finding('blocking', check='DP-2', title='No index on audit')])]

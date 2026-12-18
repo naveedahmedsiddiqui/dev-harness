@@ -52,6 +52,10 @@ on:
         description: 'Self-check rounds before a proposal is published: 0 to 3, 0 turns it off. Round 1 is a full review; later rounds only verify the fixes.'
         type: string
         default: '2'
+      reference-plan:
+        description: "Optional: the project's reference plan, such as the owner's original build plan (a .md path). Intents are reviewed against it, and each spec PR appends a dated amendment to it; it is never rewritten."
+        type: string
+        default: ''
       harness-repository:
         type: string
         default: naveedahmedsiddiqui/dev-harness
@@ -137,6 +141,7 @@ jobs:
           HARNESS_CHANGE_PREFIX: ${{ inputs.change-prefix }}
           HARNESS_SELF_CHECK_ROUNDS: ${{ inputs.self-check-rounds }}
           HARNESS_BUILD_CHECK_COMMAND: ${{ inputs.check-command }}
+          HARNESS_REFERENCE_PLAN: ${{ inputs.reference-plan }}
         run: |
           if [[ -z "$CLAUDE_CODE_OAUTH_TOKEN" ]]; then
             echo "::error::CLAUDE_CODE_OAUTH_TOKEN is empty. Save it as a repository secret, and use secrets: inherit in the project's intent-flow.yml."
@@ -183,6 +188,7 @@ jobs:
           CHANGE: ${{ matrix.change }}
           HARNESS_BUILD_PATHS: ${{ inputs.build-paths }}
           HARNESS_BUILD_EXCLUDED_SUFFIXES: ${{ inputs.build-excluded-suffixes }}
+          HARNESS_REFERENCE_PLAN: ${{ inputs.reference-plan }}
         run: |
           git apply --cached "$RUNNER_TEMP/proposal/proposal.patch"
           python3 ../harness/plugins/harness/automation/scope.py "$STAGE" "$CHANGE"

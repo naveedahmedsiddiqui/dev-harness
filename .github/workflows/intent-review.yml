@@ -32,6 +32,10 @@ on:
         description: "Postgres image tag the Lint job applies a plan's SQL migration draft to"
         type: string
         default: '16'
+      reference-plan:
+        description: "Optional: the project's reference plan, such as the owner's original build plan (a .md path). Intents are reviewed against it, and each spec PR appends a dated amendment to it; it is never rewritten."
+        type: string
+        default: ''
       harness-repository:
         type: string
         default: naveedahmedsiddiqui/dev-harness
@@ -82,6 +86,7 @@ jobs:
           PR_NUM: ${{ github.event.pull_request.number }}
           GH_TOKEN: ${{ github.token }}
           HARNESS_CHANGE_PREFIX: ${{ inputs.change-prefix }}
+          HARNESS_REFERENCE_PLAN: ${{ inputs.reference-plan }}
         run: |
           same_repo=false
           if [[ "$HEAD_REPO" == "$GITHUB_REPOSITORY" ]]; then
@@ -252,6 +257,8 @@ jobs:
         run: |
           if [[ "$REASON" == append-only ]]; then
             echo "::error::The PR changes or deletes an intent or the product intent that is already on main, or drops a change from the spec's Intents applied list. Intents are an append-only history: never edit a merged intent. Capture the change, even one that reverses an earlier intent, as a new intent; the spec then carries the combined result."
+          elif [[ "$REASON" == plan-amend ]]; then
+            echo "::error::The PR rewrites the reference plan. It is kept as the owner first wrote it; changes are appended at its end as dated amendments, which the design step writes."
           elif [[ "$REASON" == one-spec ]]; then
             echo "::error::The PR adds or changes a per-change intent/<change>/spec.md. The whole product has one spec, spec/spec.md, which each change's design step updates."
           else
@@ -329,6 +336,7 @@ jobs:
           HARNESS_CHECK_COMMAND: ${{ inputs.check-command }}
           # Finds the product intent, whose category picks the ethics checks.
           HARNESS_CHANGE_PREFIX: ${{ inputs.change-prefix }}
+          HARNESS_REFERENCE_PLAN: ${{ inputs.reference-plan }}
         run: |
           if [[ -z "$CLAUDE_CODE_OAUTH_TOKEN" ]]; then
             echo "::error::CLAUDE_CODE_OAUTH_TOKEN is empty. Save it as a repository secret, and pass it in the project's intent-review.yml."

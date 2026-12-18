@@ -28,6 +28,8 @@ def check(stage, change, paths, raw):
         document = spec_doc.document_path(change, DOCUMENTS[stage])
         # A spec or plan may also add to its change's decisions ledger.
         allowed = {document} | ({f'intent/{change}/decisions.json', findings(stage, change)} if stage in LEDGER_STAGES else set())
+        if stage == 'design' and spec_doc.reference_plan():
+            allowed.add(spec_doc.reference_plan())  # its dated amendment
         if document not in paths or set(paths) - allowed: sys.exit('Unexpected document patch.')
     elif stage == 'build':
         prefixes=tuple(os.environ.get('HARNESS_BUILD_PATHS','').split())

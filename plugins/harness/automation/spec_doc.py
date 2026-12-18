@@ -10,8 +10,14 @@ section. That list says which intents the spec already carries, and in what orde
 
 The spec carries no decisions section: open questions and rulings stay in each change's ledger,
 intent/<change>/decisions.json, and the plan's generated section.
+
+A project may also keep a reference plan (HARNESS_REFERENCE_PLAN), such as the owner's original
+build plan. CI never builds from it. Intents are reviewed against it, and the design step that
+updates the spec also adds a dated amendment to it. Its original text never changes: amendments
+are only appended, under "## Amendments".
 """
-import re
+import os, re
+from pathlib import Path
 
 PATH = 'spec/spec.md'
 START = '<!-- harness:applied start: generated, do not edit -->'
@@ -55,3 +61,28 @@ def compare(before, after):
     """(added changes, removed changes) between two versions of the spec."""
     old, new = applied(before), applied(after)
     return [c for c in new if c not in old], [c for c in old if c not in new]
+
+AMENDMENTS = '## Amendments'
+
+def reference_plan():
+    """The project's reference plan path, or '' when it keeps none."""
+    path = os.environ.get('HARNESS_REFERENCE_PLAN', '').strip()
+    if path and (path.startswith(('/', '.')) or '..' in Path(path).parts or not path.endswith('.md')):
+        raise SpecError('HARNESS_REFERENCE_PLAN must be a relative path to a .md file in the project.')
+    return path
+
+def amend(text, change, date, body):
+    """The reference plan with one dated amendment for the change appended. The original text is kept."""
+    body = body.strip()
+    if not body:
+        raise SpecError('The amendment is empty.')
+    out = text.rstrip('\n') + '\n'
+    if AMENDMENTS not in text:
+        out += ('\n' + AMENDMENTS + '\n\nChanges made after this plan was written, oldest first. The text above is '
+                'kept as it was; where an amendment differs from it, the amendment holds. The product spec '
+                f'({PATH}) states the current product.\n')
+    return out + f'\n### {date}: {change}\n\n{body}\n'
+
+def appended_only(before, after):
+    """True when after is before with text added at its end, as amendments are."""
+    return after.startswith(before.rstrip('\n'))

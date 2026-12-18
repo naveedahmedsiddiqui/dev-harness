@@ -275,6 +275,17 @@ class ClassifyTests(Base):
         self.commit({spec_doc.PATH: self.spec('# Spec', 'CT-002-more'), self.PLAN: '# p\n'})
         self.assertEqual(self.classify_from(base), {'change': 'invalid', 'kind': 'invalid', 'reason': 'split'})
 
+    def test_the_reference_plan_only_grows(self):
+        self.git('init', '-q')
+        plan = 'docs/plan.md'
+        with mock.patch.dict(os.environ, {'HARNESS_REFERENCE_PLAN': plan}):
+            base = self.commit({self.INTENT: '# intent\n', plan: '# Plan\nOriginal.\n'})
+            self.commit({plan: '# Plan\nOriginal.\n\n## Amendments\n\n### 2026-12-18: CT-001-status\n\nMore.\n'})
+            self.assertEqual(self.classify_from(base), {})
+            base = self.git('rev-parse', 'HEAD')
+            self.commit({plan: '# Plan\nRewritten.\n'})
+            self.assertEqual(self.classify_from(base), {'change': 'invalid', 'kind': 'invalid', 'reason': 'plan-amend'})
+
     def test_other_files_alone_still_get_no_review(self):
         self.git('init', '-q')
         base = self.commit({self.INTENT: '# i\n', 'intent/CT-001-status/decisions.json': '[]'})
