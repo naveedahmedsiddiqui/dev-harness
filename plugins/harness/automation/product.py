@@ -92,7 +92,7 @@ def guidance(stage, document=None):
     ethics = (f'The product intent is {path.as_posix()}, category {category}. Apply only these prohibited-item checks, to what '
               f'this change newly makes possible: {listing(applies)}; and the software-ethics checks. Skip: {listing(skipped)}. '
               'If this change moves the product outside its category, for example it adds something a skipped check covers, '
-              'report a blocking finding: update the product intent first.')
+              'report a blocking finding: the move needs its own new intent that changes the product\'s category first. Never ask for the product intent to be edited.')
     principal = (f'The need for the product and its technology choices were settled in {path.as_posix()}: cite it and do not '
                  'ask them again. ')
     if stage == 'spec':
