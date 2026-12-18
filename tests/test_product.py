@@ -83,7 +83,7 @@ class GuidanceTests(Base):
         intent, _ = product.guidance('intent')
         spec, _ = product.guidance('spec')
         self.assertIn('newly makes possible', intent['ethics-reviewer'])
-        self.assertIn('update the product intent first', intent['ethics-reviewer'])
+        self.assertIn('needs its own new intent that changes the product', intent['ethics-reviewer'])
         self.assertIn('do not ask them again', intent['principal-reviewer'])
         self.assertNotIn('architecture-level', intent['principal-reviewer'])
         self.assertIn('architecture-level', spec['principal-reviewer'])
