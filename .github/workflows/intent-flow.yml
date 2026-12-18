@@ -52,6 +52,10 @@ on:
         description: 'Self-check rounds before a proposal is published: 0 to 3, 0 turns it off. Round 1 is a full review; later rounds only verify the fixes.'
         type: string
         default: '2'
+      reference-plan:
+        description: "Optional: the project's reference plan, such as the owner's original build plan (a .md path). Intents are reviewed against it, and each spec PR appends a dated amendment to it; it is never rewritten."
+        type: string
+        default: ''
       harness-repository:
         type: string
         default: naveedahmedsiddiqui/dev-harness
@@ -137,19 +141,23 @@ jobs:
           HARNESS_CHANGE_PREFIX: ${{ inputs.change-prefix }}
           HARNESS_SELF_CHECK_ROUNDS: ${{ inputs.self-check-rounds }}
           HARNESS_BUILD_CHECK_COMMAND: ${{ inputs.check-command }}
+          HARNESS_REFERENCE_PLAN: ${{ inputs.reference-plan }}
+          # The build's change summary for the PR description; outside the project, so it is not committed.
+          HARNESS_CHANGE_SUMMARY: ${{ runner.temp }}/proposal/change-summary.md
         run: |
+          mkdir -p "$RUNNER_TEMP/proposal"
           if [[ -z "$CLAUDE_CODE_OAUTH_TOKEN" ]]; then
             echo "::error::CLAUDE_CODE_OAUTH_TOKEN is empty. Save it as a repository secret, and use secrets: inherit in the project's intent-flow.yml."
             exit 1
           fi
           python3 ../harness/plugins/harness/automation/stage.py "$STAGE" "$CHANGE"
           git add -A
-          git diff --cached --binary --no-ext-diff > "$RUNNER_TEMP/proposal.patch"
-          test -s "$RUNNER_TEMP/proposal.patch"
+          git diff --cached --binary --no-ext-diff > "$RUNNER_TEMP/proposal/proposal.patch"
+          test -s "$RUNNER_TEMP/proposal/proposal.patch"
       - uses: actions/upload-artifact@v4
         with:
           name: proposal-${{ matrix.change }}-${{ github.sha }}
-          path: ${{ runner.temp }}/proposal.patch
+          path: ${{ runner.temp }}/proposal/
           overwrite: true
           retention-days: 7
 
@@ -183,6 +191,7 @@ jobs:
           CHANGE: ${{ matrix.change }}
           HARNESS_BUILD_PATHS: ${{ inputs.build-paths }}
           HARNESS_BUILD_EXCLUDED_SUFFIXES: ${{ inputs.build-excluded-suffixes }}
+          HARNESS_REFERENCE_PLAN: ${{ inputs.reference-plan }}
         run: |
           git apply --cached "$RUNNER_TEMP/proposal/proposal.patch"
           python3 ../harness/plugins/harness/automation/scope.py "$STAGE" "$CHANGE"
@@ -215,6 +224,10 @@ jobs:
           fi
           body="$RUNNER_TEMP/body.md"
           echo "Source: $GITHUB_SHA. Approved artifacts: intent/$CHANGE/. Stage: $STAGE. Review the proposed changes and required checks." > "$body"
+          # A build's change summary, written by the implementer for the reviewers.
+          if [[ -s "$RUNNER_TEMP/proposal/change-summary.md" ]]; then
+            { echo; echo "## Change summary"; echo; cat "$RUNNER_TEMP/proposal/change-summary.md"; } >> "$body"
+          fi
           # The self-check's open blockers, advisories and owner questions, from the findings file in the proposal.
           case "$STAGE" in design) review=spec ;; *) review="$STAGE" ;; esac
           if git show ":intent/$CHANGE/review/$review-findings.json" > "$RUNNER_TEMP/findings.json" 2>/dev/null; then

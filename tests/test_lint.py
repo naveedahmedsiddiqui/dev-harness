@@ -7,7 +7,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'plugins/harness/automation'))
 sys.path.insert(0, str(ROOT / 'plugins/harness/hooks'))
 sys.path.insert(0, str(ROOT / 'tests'))
-import decisions, spec_lint, sql_check, stage
+import decisions, spec_doc, spec_lint, sql_check, stage
 from test_reviews import report, write_product
 
 CHANGE = 'CT-001-status'
@@ -95,6 +95,11 @@ class SpecLint(Folder):
         self.assertNotIn('entity payment ', found)
         self.assertIn('entity ledger_entry ', found)
 
+    def test_the_product_spec_lists_the_intents_it_carries(self):
+        self.assertIn('LINT-12', self.codes(SPEC, []))
+        self.assertNotIn('LINT-12', self.codes(SPEC + '\n' + spec_doc.section([CHANGE]) + '\n', []))
+        self.assertNotIn('LINT-5', self.codes(SPEC.replace(SECTION, ''), []))  # no decisions section in the spec
+
     def test_a_ledger_decision_that_names_a_setting_allows_it(self):
         self.config({'settings': {'contract': 'CLAUDE.md'}})
         Path('CLAUDE.md').write_text('', encoding='utf-8')
@@ -102,10 +107,11 @@ class SpecLint(Folder):
         text = SPEC.replace(SECTION, decisions.section(entries))
         self.assertNotIn('LINT-11', self.codes(text, entries))
 
-    def test_the_generated_section_must_match_the_ledger(self):
-        self.assertIn('LINT-5', self.codes(SPEC.replace(SECTION, ''), []))
+    def test_the_plans_generated_section_must_match_the_ledger(self):
+        self.assertIn('LINT-5', self.codes('# Plan\n', [], kind='plan'))
         entries = [decisions.entry({'id': 'D1', 'question': 'Q?', 'status': 'open'}, 'x')]
-        self.assertIn('LINT-5', self.codes(SPEC, entries))
+        self.assertIn('LINT-5', self.codes('# Plan\n\n' + SECTION + '\n', entries, kind='plan'))
+        self.assertNotIn('LINT-5', self.codes('# Plan\n\n' + decisions.section(entries) + '\n', entries, kind='plan'))
         self.assertIn('LINT-4', self.codes(SPEC.replace('See R9.', 'See decision D4.'), []))
 
     def test_a_plan_may_be_required_to_carry_sql(self):
@@ -160,7 +166,7 @@ class WriterFixesLint(Folder):
         roles = [r for r, _ in calls]
         self.assertEqual(roles[:3], ['researcher', 'designer', 'designer'])
         self.assertIn('requirement R1 has no acceptance case', calls[2][1])
-        self.assertIn('A1.1 Given x', Path('intent', CHANGE, 'spec.md').read_text(encoding='utf-8'))
+        self.assertIn('A1.1 Given x', Path('spec', 'spec.md').read_text(encoding='utf-8'))
 
 class Gates(Folder):
     def test_no_reviewer_runs_after_failed_lint_or_project_checks(self):
@@ -202,7 +208,8 @@ class StopHook(Folder):
         super().setUp()
         os.environ.pop('GITHUB_ACTIONS', None)  # the hook stays off in Actions; these tests run it as a local session
         subprocess.run(['git', 'init', '-q'], check=True)
-        Path('intent', CHANGE, 'spec.md').write_text('# Spec\n\n### R1. Thing\n', encoding='utf-8')
+        Path('spec').mkdir(exist_ok=True)
+        Path('spec', 'spec.md').write_text('# Spec\n\n### R1. Thing\n\n' + spec_doc.section([CHANGE]) + '\n', encoding='utf-8')
 
     def test_it_does_nothing_without_the_projects_lint_config_or_in_ci(self):
         self.assertEqual(self.run_hook()[0], 0)
@@ -216,7 +223,7 @@ class StopHook(Folder):
         self.assertEqual(code, 2)
         self.assertIn('requirement R1 has no acceptance case', err)
         self.assertEqual(self.run_hook(active=True)[0], 0)
-        Path('intent', CHANGE, 'spec.md').write_text('# Spec\n\n### R1. Thing\n\n- A1.1 x\n\n' + SECTION + '\n', encoding='utf-8')
+        Path('spec', 'spec.md').write_text('# Spec\n\n### R1. Thing\n\n- A1.1 x\n\n' + spec_doc.section([CHANGE]) + '\n', encoding='utf-8')
         self.assertEqual(self.run_hook()[0], 0)
 
 if __name__ == '__main__':

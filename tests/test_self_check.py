@@ -8,13 +8,13 @@ sys.path.insert(0, str(ROOT / 'plugins/harness/automation'))
 sys.path.insert(0, str(ROOT / 'tests'))
 import stage
 from test_reviews import finding, report, write_product
-import decisions
-
-def published(body):
-    """The spec as written: the draft, then the generated decisions section."""
-    return body + '\n\n' + decisions.section([]) + '\n'
+import decisions, spec_doc
 
 CHANGE = 'CT-001-status'
+
+def published(body):
+    """The product spec as written: the draft, then the generated "Intents applied" section."""
+    return body + '\n\n' + spec_doc.section([CHANGE]) + '\n'
 
 class SelfCheckTests(unittest.TestCase):
     def setUp(self):
@@ -67,9 +67,23 @@ class SelfCheckTests(unittest.TestCase):
         self.run_stage('design')
         spec_roster = [r for r, _ in stage.summarize_reviews.load_reviewers('spec')]
         self.assertEqual(self.roles(), ['researcher', 'designer'] + spec_roster)
-        self.assertEqual(Path('intent', CHANGE, 'spec.md').read_text(encoding='utf-8'), published('# Spec\nfirst'))
+        self.assertEqual(Path(spec_doc.PATH).read_text(encoding='utf-8'), published('# Spec\nfirst'))
         self.assertIn(published('# Spec\nfirst'), self.seen_drafts)
         self.assertFalse(stage.SELF_CHECK.exists())
+
+    def test_the_design_appends_a_dated_amendment_to_the_reference_plan(self):
+        Path('docs').mkdir()
+        Path('docs', 'plan.md').write_text('# Original plan\nKeep this.\n', encoding='utf-8')
+        self.drafts = [{'document': '# Spec\nfirst', 'plan_amendment': 'Section 4: adds a status field.'}]
+        with mock.patch.dict(os.environ, {'HARNESS_REFERENCE_PLAN': 'docs/plan.md'}):
+            self.run_stage('design')
+        designer = [p for r, p in self.calls if r == 'designer'][0]
+        self.assertIn('plan_amendment', designer)
+        plan = Path('docs', 'plan.md').read_text(encoding='utf-8')
+        self.assertTrue(plan.startswith('# Original plan\nKeep this.\n'))
+        self.assertIn('## Amendments', plan)
+        self.assertRegex(plan, r'### \d{4}-\d{2}-\d{2}: ' + CHANGE + r'\n\nSection 4: adds a status field.')
+        self.assertEqual(Path(spec_doc.PATH).read_text(encoding='utf-8'), published('# Spec\nfirst'))
 
     def test_a_blocking_reviewer_gets_one_revision(self):
         self.drafts = ['# Spec\nfirst', {'edits': [{'old_text': 'first', 'new_text': 'revised'}], 'decisions': []}]
@@ -79,7 +93,7 @@ class SelfCheckTests(unittest.TestCase):
         self.assertEqual(len(designer), 2)
         self.assertIn('No index on audit', designer[1])
         self.assertIn('do not decide it', designer[1])
-        self.assertEqual(Path('intent', CHANGE, 'spec.md').read_text(encoding='utf-8'), published('# Spec\nrevised'))
+        self.assertEqual(Path(spec_doc.PATH).read_text(encoding='utf-8'), published('# Spec\nrevised'))
         self.assertFalse(stage.SELF_CHECK.exists())
 
     def test_the_plan_is_checked_by_the_plan_roster(self):
@@ -94,7 +108,7 @@ class SelfCheckTests(unittest.TestCase):
         self.drafts = ['# Spec\nfirst', {'edits': [{'old_text': 'not in the draft', 'new_text': 'x'}], 'decisions': []}]
         self.verdicts['ethics-reviewer'] = [report('block', [finding('blocking')])]
         self.run_stage('design')
-        self.assertEqual(Path('intent', CHANGE, 'spec.md').read_text(encoding='utf-8'), published('# Spec\nfirst'))
+        self.assertEqual(Path(spec_doc.PATH).read_text(encoding='utf-8'), published('# Spec\nfirst'))
 
     def test_zero_rounds_turns_it_off_and_bad_values_stop(self):
         os.environ['HARNESS_SELF_CHECK_ROUNDS'] = '0'
@@ -118,6 +132,19 @@ class SelfCheckTests(unittest.TestCase):
         self.assertFalse(stage.SELF_CHECK.exists())
         staged = subprocess.run(['git', 'diff', '--cached', '--name-only'], check=True, text=True, stdout=subprocess.PIPE).stdout
         self.assertNotIn('.self-check', staged)
+
+    def test_a_build_follows_the_spec_and_leaves_a_change_summary_outside_the_project(self):
+        subprocess.run(['git', 'init', '-q'], check=True)
+        Path('spec').mkdir()
+        Path(spec_doc.PATH).write_text(published('# Spec'), encoding='utf-8')
+        out = Path(tempfile.mkdtemp()) / 'change-summary.md'
+        with mock.patch.dict(os.environ, {'HARNESS_CHANGE_SUMMARY': str(out)}):
+            self.run_stage('build')
+        first = [p for r, p in self.calls if r == 'implementer'][0]
+        self.assertIn(spec_doc.PATH, first)
+        self.assertNotIn('plan.md', first)
+        self.assertTrue(out.read_text(encoding='utf-8').strip())
+        self.assertFalse(Path('change-summary.md').exists())
 
 if __name__ == '__main__':
     unittest.main()

@@ -6,6 +6,7 @@ Env: HARNESS_BUILD_PATHS        space-separated path prefixes a build may change
 """
 import os, re, subprocess, sys
 from pathlib import PurePosixPath
+import spec_doc
 
 DOCUMENTS = {'product': 'product', 'intent': 'intent', 'design': 'spec', 'plan': 'plan'}
 LEDGER_STAGES = ('design', 'plan')
@@ -24,9 +25,11 @@ def check(stage, change, paths, raw):
     """Exit with the reason if the change touches anything this stage may not."""
     if not paths or not all(paths): sys.exit('No proposed change.')
     if stage in DOCUMENTS:
-        document = f'intent/{change}/{DOCUMENTS[stage]}.md'
+        document = spec_doc.document_path(change, DOCUMENTS[stage])
         # A spec or plan may also add to its change's decisions ledger.
         allowed = {document} | ({f'intent/{change}/decisions.json', findings(stage, change)} if stage in LEDGER_STAGES else set())
+        if stage == 'design' and spec_doc.reference_plan():
+            allowed.add(spec_doc.reference_plan())  # its dated amendment
         if document not in paths or set(paths) - allowed: sys.exit('Unexpected document patch.')
     elif stage == 'build':
         prefixes=tuple(os.environ.get('HARNESS_BUILD_PATHS','').split())

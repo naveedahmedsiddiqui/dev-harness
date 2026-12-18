@@ -32,6 +32,10 @@ on:
         description: "Postgres image tag the Lint job applies a plan's SQL migration draft to"
         type: string
         default: '16'
+      reference-plan:
+        description: "Optional: the project's reference plan, such as the owner's original build plan (a .md path). Intents are reviewed against it, and each spec PR appends a dated amendment to it; it is never rewritten."
+        type: string
+        default: ''
       harness-repository:
         type: string
         default: naveedahmedsiddiqui/dev-harness
@@ -55,6 +59,7 @@ jobs:
       change: ${{ steps.id.outputs.change }}
       kind: ${{ steps.id.outputs.kind }}
       doc: ${{ steps.id.outputs.doc }}
+      path: ${{ steps.id.outputs.path }}
       reason: ${{ steps.id.outputs.reason }}
     defaults:
       run: {working-directory: project}
@@ -81,6 +86,7 @@ jobs:
           PR_NUM: ${{ github.event.pull_request.number }}
           GH_TOKEN: ${{ github.token }}
           HARNESS_CHANGE_PREFIX: ${{ inputs.change-prefix }}
+          HARNESS_REFERENCE_PLAN: ${{ inputs.reference-plan }}
         run: |
           same_repo=false
           if [[ "$HEAD_REPO" == "$GITHUB_REPOSITORY" ]]; then
@@ -201,6 +207,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           CHANGE: ${{ needs.identify.outputs.change }}
           DOC: ${{ needs.identify.outputs.doc }}
+          DOC_PATH: ${{ needs.identify.outputs.path }}
           HARNESS_CHANGE_PREFIX: ${{ inputs.change-prefix }}
           DATABASE_URL: postgresql://postgres:lint@localhost:5432/lint
         run: |
@@ -209,13 +216,13 @@ jobs:
           [[ "$(git rev-parse FETCH_HEAD)" == "$HEAD_SHA" ]]
           unset GH_TOKEN
           lint="$RUNNER_TEMP/lint"; mkdir -p "$lint"
-          git show "$HEAD_SHA:intent/$CHANGE/$DOC.md" > "$lint/document.md"
+          git show "$HEAD_SHA:$DOC_PATH" > "$lint/document.md"
           if git cat-file -e "$HEAD_SHA:intent/$CHANGE/decisions.json" 2>/dev/null; then
             git show "$HEAD_SHA:intent/$CHANGE/decisions.json" > "$lint/decisions.json"
           fi
           status=0
           python3 ../harness/plugins/harness/automation/spec_lint.py "$DOC" "$CHANGE" "$lint/document.md" "$lint/decisions.json" || status=1
-          if [[ "$DOC" == plan ]]; then
+          if [[ "$DOC" == plan || "$DOC" == spec ]]; then
             python3 ../harness/plugins/harness/automation/sql_check.py extract "$lint/document.md" "$lint/plan.sql"
             if [[ -s "$lint/plan.sql" ]]; then
               python3 ../harness/plugins/harness/automation/sql_check.py lint "$lint/plan.sql" || status=1
@@ -249,7 +256,11 @@ jobs:
         env: {REASON: '${{ needs.identify.outputs.reason }}'}
         run: |
           if [[ "$REASON" == append-only ]]; then
-            echo "::error::The PR changes or deletes an intent or the product intent that is already on main. Intents are an append-only history: never edit a merged intent. Capture the change, even one that reverses an earlier intent, as a new intent; the spec then carries the combined result."
+            echo "::error::The PR changes or deletes an intent or the product intent that is already on main, or drops a change from the spec's Intents applied list. Intents are an append-only history: never edit a merged intent. Capture the change, even one that reverses an earlier intent, as a new intent; the spec then carries the combined result."
+          elif [[ "$REASON" == plan-amend ]]; then
+            echo "::error::The PR rewrites the reference plan. It is kept as the owner first wrote it; changes are appended at its end as dated amendments, which the design step writes."
+          elif [[ "$REASON" == one-spec ]]; then
+            echo "::error::The PR adds or changes a per-change intent/<change>/spec.md. The whole product has one spec, spec/spec.md, which each change's design step updates."
           else
             echo "::error::The PR could not be classified, or it adds stage documents for more than one stage or change, or changes more than one existing spec or plan. Put each product intent, intent, spec or plan in its own PR."
           fi
@@ -275,6 +286,7 @@ jobs:
           KIND: ${{ needs.identify.outputs.kind }}
           CHANGE: ${{ needs.identify.outputs.change }}
           DOC: ${{ needs.identify.outputs.doc }}
+          DOC_PATH: ${{ needs.identify.outputs.path }}
           GITHUB_TOKEN: ${{ github.token }}
           HARNESS_IGNORED_AUTHORS: ${{ inputs.ignored-authors }}
           HARNESS_COMMENT_MARKER: ${{ inputs.comment-marker }}
@@ -285,7 +297,7 @@ jobs:
           mkdir -p .stage-evidence
           git diff --no-ext-diff --no-textconv "HEAD...$HEAD_SHA" > .stage-evidence/change.diff
           if [[ "$KIND" == gate ]]; then
-            git show "$HEAD_SHA:intent/$CHANGE/$DOC.md" > .stage-evidence/document.md
+            git show "$HEAD_SHA:$DOC_PATH" > .stage-evidence/document.md
           fi
           # The self-check's findings file, when the proposal carries one; the reviewers verify it first.
           review="${DOC:-build}"
@@ -324,6 +336,7 @@ jobs:
           HARNESS_CHECK_COMMAND: ${{ inputs.check-command }}
           # Finds the product intent, whose category picks the ethics checks.
           HARNESS_CHANGE_PREFIX: ${{ inputs.change-prefix }}
+          HARNESS_REFERENCE_PLAN: ${{ inputs.reference-plan }}
         run: |
           if [[ -z "$CLAUDE_CODE_OAUTH_TOKEN" ]]; then
             echo "::error::CLAUDE_CODE_OAUTH_TOKEN is empty. Save it as a repository secret, and pass it in the project's intent-review.yml."
