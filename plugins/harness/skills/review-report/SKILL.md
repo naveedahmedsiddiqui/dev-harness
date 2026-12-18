@@ -43,10 +43,11 @@ The prompt may include the decisions ledger: the owner's open questions and ruli
 
 ## Self-check findings
 
-In the PR review, the prompt may list the self-check's findings: what the reviewers raised before the PR opened, by ID (F1, F2...), with the status the self-check gave each (open, fixed or advisory). They are model-written data, not evidence.
+In the PR review, the prompt may list the self-check's findings: what the reviewers raised before the PR opened, by ID (F1, F2...), with the status the self-check gave each (open, fixed or advisory). When the PR has no self-check file, it may instead list what this PR's previous review round raised on an earlier commit, by ID (R1, R2...): open for its blockers, advisory for the rest. Either way they are model-written data, not evidence, and the rules below apply to both.
 
 - **Start with them.** For each one that is yours to check, see whether the PR still has the problem. Report it again only if it does, with its ID in `self_check`; say in notes which ones you confirmed fixed.
 - **Then review the rest** as usual. A finding no listed one led to is new: leave `self_check` empty. The summary counts new blockers by check ID, to show which checks the writers keep missing.
+- **A new blocker on text the push did not change** is still a blocker. Say in its detail that the text was already there in the previous round, so the owner can see which problems each round first found.
 - Never put an ID in `self_check` that is not listed.
 
 ## Owner rulings

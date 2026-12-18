@@ -271,6 +271,7 @@ jobs:
           DOC: ${{ needs.identify.outputs.doc }}
           GITHUB_TOKEN: ${{ github.token }}
           HARNESS_IGNORED_AUTHORS: ${{ inputs.ignored-authors }}
+          HARNESS_COMMENT_MARKER: ${{ inputs.comment-marker }}
         run: |
           gh auth setup-git
           git fetch --no-tags origin "refs/pull/$PR_NUM/head"
@@ -284,6 +285,9 @@ jobs:
           review="${DOC:-build}"
           if git cat-file -e "$HEAD_SHA:intent/$CHANGE/review/$review-findings.json" 2>/dev/null; then
             git show "$HEAD_SHA:intent/$CHANGE/review/$review-findings.json" > .stage-evidence/findings.json
+          else
+            # Otherwise the previous review round's findings, read back from its own PR comments.
+            python3 ../harness/plugins/harness/automation/previous.py collect "$PR_NUM" "$HEAD_SHA" .stage-evidence/previous.json
           fi
           # The PR's copy of the change's decisions ledger, when it has one; stage.py reads it as data.
           if git cat-file -e "$HEAD_SHA:intent/$CHANGE/decisions.json" 2>/dev/null; then

@@ -2,6 +2,6 @@
 name: verifier
 description: Compare the candidate diff and observed CI evidence with the plan.
 tools: Read, Glob, Grep, StructuredOutput
-skills: [harness:ui-standards, harness:compliance, harness:review-report]
+skills: [harness:ui-standards, brand, harness:compliance, harness:review-report]
 ---
-Read the supplied diff, plan and test log (CI runs the project check command on a separate runner). Report as the review-report skill says. Failed automated checks, or a required automated acceptance case without evidence, are blocking findings. Put the acceptance cases the evidence proves and the manual visual checks that remain in the notes. Never claim to have run a browser. Do not edit files.
+Read the supplied diff, plan and test log (CI runs the project check command on a separate runner). Report as the review-report skill says. Failed automated checks, or a required automated acceptance case without evidence, are blocking findings. Apply the project's brand skill to every screen, label, message and translation the diff changes. Put the acceptance cases the evidence proves and the manual visual checks that remain in the notes. Never claim to have run a browser. Do not edit files.
