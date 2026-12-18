@@ -57,6 +57,45 @@ class Parse(unittest.TestCase):
         with self.assertRaises(decisions.LedgerError):
             decisions.parse('[]')
 
+class SignOff(unittest.TestCase):
+    SIGNOFFS = [
+        'The HP-001 spec is still marked draft. Do you approve it, including the diagram, so the build can start?',
+        'Do you approve the plan as written?',
+        'Will you sign off on this PR?',
+        'Approval. The intent is still "draft". The owner must approve the intent before this spec can be approved.',
+    ]
+    DECISIONS = [
+        'Build plan sections 3 and 6 let the Admin Approver edit any case detail. Ruling D2 says no starting role holds edit. Which applies?',
+        'Starting-role permission sets (R10). Confirm the table in R10 and the permission-to-menu mapping.',
+        'Which Google accounts may be used as synthetic test users on staging?',
+        'Who approves a refund above the limit: the Admin Approver or the Financial Approver?',
+    ]
+
+    def test_sign_offs_are_recognised_and_real_questions_are_not(self):
+        for text in self.SIGNOFFS:
+            self.assertTrue(decisions.is_signoff(text), text)
+        for text in self.DECISIONS:
+            self.assertFalse(decisions.is_signoff(text), text)
+
+    def test_the_ledger_refuses_an_open_sign_off(self):
+        value = {'decisions': [{'id': 'D1', 'question': self.SIGNOFFS[0], 'options': [], 'status': 'open'}]}
+        with self.assertRaisesRegex(decisions.LedgerError, 'sign-off'):
+            decisions.parse(json.dumps(value))
+
+    def test_a_ruled_sign_off_already_in_the_history_still_reads(self):
+        value = {'decisions': [{'id': 'D1', 'question': self.SIGNOFFS[3], 'options': [], 'status': 'ruled',
+                                'ruling': 'I approve the intent.', 'ruled_by': 'owner', 'link': ''}]}
+        self.assertEqual(decisions.parse(json.dumps(value))[0]['status'], 'ruled')
+
+    def test_reviewers_sign_off_questions_are_not_added(self):
+        added = decisions.add_open([], [{'question': q} for q in self.SIGNOFFS + self.DECISIONS])
+        self.assertEqual([d['question'] for d in added], self.DECISIONS)
+
+    def test_the_templates_carry_no_status(self):
+        root = Path(__file__).resolve().parents[1] / 'plugins' / 'harness' / 'templates'
+        for name in ('intent.md', 'product.md'):
+            self.assertNotIn('Status:', (root / name).read_text(encoding='utf-8'))
+
 class Section(unittest.TestCase):
     def test_new_questions_get_the_next_ids_once(self):
         found = decisions.add_open([decisions.entry(item('D3'), 'x')], [{'question': 'New?', 'options': ['x']}, {'question': ' new? '}])

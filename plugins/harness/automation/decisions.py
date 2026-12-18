@@ -43,6 +43,18 @@ MAX_TEXT = 4000
 class LedgerError(ValueError):
     pass
 
+# A sign-off of the document or PR under review is not an owner decision: the owner's approval of the
+# PR, and its merge, is the approval. The ledger refuses open questions that only ask for one.
+SIGNOFF = re.compile(
+    r'\b(?:do|will|can|would|could) you (?:approve|accept|sign off(?: on)?)\b[^?]*?'
+    r'\b(?:spec|specification|plan|intent|product intent|pr|pull request|document|draft|proposal|this change)\b'
+    r'|\b(?:is|are) still (?:marked |labelled |labeled )?(?:as )?["\u201c]?draft\b'
+    r'|^\s*(?:approval|sign-?off)\s*[.:]', re.I)
+
+def is_signoff(text):
+    """True when the question only asks the owner to approve the document or PR under review."""
+    return bool(SIGNOFF.search(text or ''))
+
 def entry(value, where):
     """Return a checked decision, or raise LedgerError naming the problem."""
     if not isinstance(value, dict):
@@ -63,6 +75,9 @@ def entry(value, where):
             raise LedgerError(f'{where}: {name} must be a list of text')
     if value.get('status') not in STATUSES:
         raise LedgerError(f'{where}: status must be open, ruled or deferred')
+    if value['status'] == 'open' and is_signoff(value['question']):
+        raise LedgerError(f'{where}: asks for a sign-off of the document or PR, which the PR approval and merge already give; '
+                          'remove it from the ledger')
     if value['status'] != 'open' and not (value.get('ruling', '').strip() and value.get('ruled_by', '').strip()):
         raise LedgerError(f'{where}: a {value["status"]} decision needs the ruling and who ruled')
     due = value.get('due', '')
@@ -162,7 +177,7 @@ def add_open(decisions, questions):
     known = {d['question'].casefold() for d in decisions}
     for q in questions:
         text = ' '.join(str(q.get('question', '')).split())
-        if not text or text.casefold() in known:
+        if not text or text.casefold() in known or is_signoff(text):
             continue
         options = [' '.join(str(o).split()) for o in q.get('options', []) if str(o).strip()]
         decisions.append(entry({'id': next_id(decisions), 'question': text[:MAX_TEXT], 'options': options, 'status': 'open'}, 'new decision'))
