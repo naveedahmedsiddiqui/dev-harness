@@ -166,5 +166,73 @@ class ClassifyTests(Base):
         self.assertEqual(classify.classify(base, 'HEAD', 'feature', 'true'),
                          {'change': 'CT-000-claimtrack', 'kind': 'gate', 'doc': 'product'})
 
+    def commit(self, files, remove=()):
+        for name, text in files.items():
+            Path(name).parent.mkdir(parents=True, exist_ok=True)
+            Path(name).write_text(text, encoding='utf-8')
+        for name in remove:
+            Path(name).unlink()
+        self.git('add', '-A')
+        self.git('commit', '-q', '-m', 'change')
+        return self.git('rev-parse', 'HEAD')
+
+    def classify_from(self, base):
+        return classify.classify(base, 'HEAD', 'feature', 'true')
+
+    INTENT, SPEC = 'intent/CT-001-status/intent.md', 'intent/CT-001-status/spec.md'
+
+    def test_editing_a_merged_intent_is_refused(self):
+        self.git('init', '-q')
+        base = self.commit({self.INTENT: '# intent\n'})
+        self.commit({self.INTENT: '# intent, changed\n'})
+        self.assertEqual(self.classify_from(base), {'change': 'invalid', 'kind': 'invalid', 'reason': 'append-only'})
+
+    def test_deleting_a_merged_intent_is_refused(self):
+        self.git('init', '-q')
+        base = self.commit({self.INTENT: '# intent\n'})
+        self.commit({}, remove=[self.INTENT])
+        self.assertEqual(self.classify_from(base), {'change': 'invalid', 'kind': 'invalid', 'reason': 'append-only'})
+
+    def test_editing_the_product_intent_is_refused_even_with_a_new_intent(self):
+        self.git('init', '-q')
+        write_product()
+        self.git('add', '-A'); self.git('commit', '-q', '-m', 'product')
+        base = self.git('rev-parse', 'HEAD')
+        product_file = next(Path('intent').glob('CT-000-*/product.md'))
+        self.commit({str(product_file): product_file.read_text(encoding='utf-8') + 'more\n',
+                     'intent/CT-002-other/intent.md': '# new\n'})
+        self.assertEqual(self.classify_from(base), {'change': 'invalid', 'kind': 'invalid', 'reason': 'append-only'})
+
+    def test_a_new_intent_that_reverses_an_earlier_one_is_a_gate(self):
+        self.git('init', '-q')
+        base = self.commit({self.INTENT: '# intent\n'})
+        self.commit({'intent/CT-002-undo-status/intent.md': '# replaces CT-001\n'})
+        self.assertEqual(self.classify_from(base), {'change': 'CT-002-undo-status', 'kind': 'gate', 'doc': 'intent'})
+
+    def test_a_correction_to_an_existing_spec_is_reviewed_as_a_spec(self):
+        self.git('init', '-q')
+        base = self.commit({self.INTENT: '# intent\n', self.SPEC: '# spec\n'})
+        self.commit({self.SPEC: '# spec, fixed\n', 'README.md': 'y'})
+        self.assertEqual(self.classify_from(base), {'change': 'CT-001-status', 'kind': 'gate', 'doc': 'spec'})
+
+    def test_an_added_document_wins_over_edits(self):
+        self.git('init', '-q')
+        base = self.commit({self.INTENT: '# intent\n', self.SPEC: '# spec\n'})
+        self.commit({self.SPEC: '# spec, fixed\n', 'intent/CT-001-status/plan.md': '# plan\n'})
+        self.assertEqual(self.classify_from(base), {'change': 'CT-001-status', 'kind': 'gate', 'doc': 'plan'})
+
+    def test_corrections_to_two_documents_must_be_split(self):
+        self.git('init', '-q')
+        plan = 'intent/CT-001-status/plan.md'
+        base = self.commit({self.INTENT: '# i\n', self.SPEC: '# s\n', plan: '# p\n'})
+        self.commit({self.SPEC: '# s2\n', plan: '# p2\n'})
+        self.assertEqual(self.classify_from(base), {'change': 'invalid', 'kind': 'invalid', 'reason': 'split'})
+
+    def test_other_files_alone_still_get_no_review(self):
+        self.git('init', '-q')
+        base = self.commit({self.INTENT: '# i\n', 'intent/CT-001-status/decisions.json': '[]'})
+        self.commit({'intent/CT-001-status/decisions.json': '[{}]', 'CLAUDE.md': 'rules'})
+        self.assertEqual(self.classify_from(base), {})
+
 if __name__ == '__main__':
     unittest.main()
