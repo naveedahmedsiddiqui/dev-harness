@@ -75,7 +75,7 @@ class Rounds(unittest.TestCase):
         self.assertIn('F2 (PR-3): No error case', principal[1][1])
         self.assertEqual(len(self.of('ethics-reviewer')), 1)               # nothing open: not asked again
         self.assertNotIn('Wording could be kinder', self.of('designer')[1][1])  # advisories never go to the writer
-        self.assertIn('A1.2 Given no claim', Path('intent', CHANGE, 'spec.md').read_text(encoding='utf-8'))
+        self.assertIn('A1.2 Given no claim', Path('spec', 'spec.md').read_text(encoding='utf-8'))
         statuses = {f['id']: (f['status'], f['raised'], f['closed']) for f in self.record()['findings']}
         self.assertEqual(statuses, {'F1': ('advisory', 1, None), 'F2': ('fixed', 1, 2)})
 
@@ -115,7 +115,9 @@ class Rounds(unittest.TestCase):
         self.assertEqual(self.of('designer')[1:], [])
         ledger = json.loads(Path('intent', CHANGE, 'decisions.json').read_text(encoding='utf-8'))['decisions']
         self.assertEqual([(d['id'], d['question']) for d in ledger], [('D1', 'How long to keep logs?')])
-        self.assertIn('**D1 (Open).** How long to keep logs?', Path('intent', CHANGE, 'spec.md').read_text(encoding='utf-8'))
+        saved = json.loads(Path('intent', CHANGE, 'decisions.json').read_text(encoding='utf-8'))['decisions']
+        self.assertEqual([(d['id'], d['status'], d['question']) for d in saved], [('D1', 'open', 'How long to keep logs?')])
+        self.assertNotIn('How long to keep logs?', Path('spec', 'spec.md').read_text(encoding='utf-8'))
         self.assertEqual(self.record()['decisions_needed'][0]['reviewer'], 'ethics-reviewer')
 
     def test_a_build_saves_its_findings_and_scope_allows_them(self):
@@ -129,7 +131,7 @@ class Rounds(unittest.TestCase):
             scope.check('build', CHANGE, ['app/main.py', f'intent/{CHANGE}/review/build-findings.json'], b'')
             with self.assertRaises(SystemExit):
                 scope.check('build', CHANGE, ['app/main.py', f'intent/{CHANGE}/review/spec-findings.json'], b'')
-        scope.check('design', CHANGE, [f'intent/{CHANGE}/spec.md', f'intent/{CHANGE}/review/spec-findings.json'], b'')
+        scope.check('design', CHANGE, ['spec/spec.md', f'intent/{CHANGE}/review/spec-findings.json'], b'')
 
 class Body(unittest.TestCase):
     def test_the_pr_body_lists_open_blockers_advisories_and_questions_as_plain_text(self):

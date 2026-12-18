@@ -55,6 +55,7 @@ jobs:
       change: ${{ steps.id.outputs.change }}
       kind: ${{ steps.id.outputs.kind }}
       doc: ${{ steps.id.outputs.doc }}
+      path: ${{ steps.id.outputs.path }}
       reason: ${{ steps.id.outputs.reason }}
     defaults:
       run: {working-directory: project}
@@ -201,6 +202,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           CHANGE: ${{ needs.identify.outputs.change }}
           DOC: ${{ needs.identify.outputs.doc }}
+          DOC_PATH: ${{ needs.identify.outputs.path }}
           HARNESS_CHANGE_PREFIX: ${{ inputs.change-prefix }}
           DATABASE_URL: postgresql://postgres:lint@localhost:5432/lint
         run: |
@@ -209,7 +211,7 @@ jobs:
           [[ "$(git rev-parse FETCH_HEAD)" == "$HEAD_SHA" ]]
           unset GH_TOKEN
           lint="$RUNNER_TEMP/lint"; mkdir -p "$lint"
-          git show "$HEAD_SHA:intent/$CHANGE/$DOC.md" > "$lint/document.md"
+          git show "$HEAD_SHA:$DOC_PATH" > "$lint/document.md"
           if git cat-file -e "$HEAD_SHA:intent/$CHANGE/decisions.json" 2>/dev/null; then
             git show "$HEAD_SHA:intent/$CHANGE/decisions.json" > "$lint/decisions.json"
           fi
@@ -249,7 +251,9 @@ jobs:
         env: {REASON: '${{ needs.identify.outputs.reason }}'}
         run: |
           if [[ "$REASON" == append-only ]]; then
-            echo "::error::The PR changes or deletes an intent or the product intent that is already on main. Intents are an append-only history: never edit a merged intent. Capture the change, even one that reverses an earlier intent, as a new intent; the spec then carries the combined result."
+            echo "::error::The PR changes or deletes an intent or the product intent that is already on main, or drops a change from the spec's Intents applied list. Intents are an append-only history: never edit a merged intent. Capture the change, even one that reverses an earlier intent, as a new intent; the spec then carries the combined result."
+          elif [[ "$REASON" == one-spec ]]; then
+            echo "::error::The PR adds or changes a per-change intent/<change>/spec.md. The whole product has one spec, spec/spec.md, which each change's design step updates."
           else
             echo "::error::The PR could not be classified, or it adds stage documents for more than one stage or change, or changes more than one existing spec or plan. Put each product intent, intent, spec or plan in its own PR."
           fi
@@ -275,6 +279,7 @@ jobs:
           KIND: ${{ needs.identify.outputs.kind }}
           CHANGE: ${{ needs.identify.outputs.change }}
           DOC: ${{ needs.identify.outputs.doc }}
+          DOC_PATH: ${{ needs.identify.outputs.path }}
           GITHUB_TOKEN: ${{ github.token }}
           HARNESS_IGNORED_AUTHORS: ${{ inputs.ignored-authors }}
           HARNESS_COMMENT_MARKER: ${{ inputs.comment-marker }}
@@ -285,7 +290,7 @@ jobs:
           mkdir -p .stage-evidence
           git diff --no-ext-diff --no-textconv "HEAD...$HEAD_SHA" > .stage-evidence/change.diff
           if [[ "$KIND" == gate ]]; then
-            git show "$HEAD_SHA:intent/$CHANGE/$DOC.md" > .stage-evidence/document.md
+            git show "$HEAD_SHA:$DOC_PATH" > .stage-evidence/document.md
           fi
           # The self-check's findings file, when the proposal carries one; the reviewers verify it first.
           review="${DOC:-build}"

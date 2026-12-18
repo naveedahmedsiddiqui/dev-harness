@@ -237,7 +237,7 @@ class Models(InFolder):
 
 class Scope(unittest.TestCase):
     def test_a_spec_or_plan_may_carry_its_ledger_and_nothing_else(self):
-        spec, ledger = f'intent/{CHANGE}/spec.md', f'intent/{CHANGE}/decisions.json'
+        spec, ledger = 'spec/spec.md', f'intent/{CHANGE}/decisions.json'
         scope.check('design', CHANGE, [spec, ledger], b'')
         scope.check('plan', CHANGE, [f'intent/{CHANGE}/plan.md', ledger], b'')
         for stage_name, paths in (('design', [ledger]), ('intent', [f'intent/{CHANGE}/intent.md', ledger]),
@@ -262,8 +262,9 @@ class Writer(InFolder):
             stage.main('design', CHANGE)
         saved = decisions.read(Path('intent', CHANGE, 'decisions.json'))
         self.assertEqual([(d['id'], d['status']) for d in saved], [('D1', 'ruled'), ('D2', 'open')])
-        spec = Path('intent', CHANGE, 'spec.md').read_text(encoding='utf-8')
-        self.assertIn('**D2 (Open).** Retention period?', spec)
+        spec = Path('spec', 'spec.md').read_text(encoding='utf-8')
+        self.assertNotIn('Retention period?', spec)  # the product spec has no decisions section
+        self.assertIn('- ' + CHANGE, spec)
         self.assertIn('D1 [ruled]', prompts['designer'][0])
         self.assertEqual(prompts['designer'][1], {'model': 'opus', 'effort': 'high'})
         self.assertIn('D2 [open]', prompts['ethics-reviewer'][0])

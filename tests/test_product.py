@@ -8,7 +8,7 @@ sys.path.insert(0, str(ROOT / 'plugins/harness/automation'))
 sys.path.insert(0, str(ROOT / 'tests'))
 os.environ.setdefault('HARNESS_COMMENT_MARKER', 'demo-agent-report')
 os.environ.setdefault('HARNESS_CHANGE_PREFIX', 'CT')
-import classify, product, stage, summarize_reviews as sr
+import classify, product, spec_doc, stage, summarize_reviews as sr
 from test_reviews import Base, PRODUCT, report, write_product
 
 class CatalogueTests(Base):
@@ -164,7 +164,8 @@ class ClassifyTests(Base):
         self.git('add', '-A')
         self.git('commit', '-q', '-m', 'product')
         self.assertEqual(classify.classify(base, 'HEAD', 'feature', 'true'),
-                         {'change': 'CT-000-claimtrack', 'kind': 'gate', 'doc': 'product'})
+                         {'change': 'CT-000-claimtrack', 'kind': 'gate', 'doc': 'product',
+                          'path': 'intent/CT-000-claimtrack/product.md'})
 
     def commit(self, files, remove=()):
         for name, text in files.items():
@@ -207,25 +208,71 @@ class ClassifyTests(Base):
         self.git('init', '-q')
         base = self.commit({self.INTENT: '# intent\n'})
         self.commit({'intent/CT-002-undo-status/intent.md': '# replaces CT-001\n'})
-        self.assertEqual(self.classify_from(base), {'change': 'CT-002-undo-status', 'kind': 'gate', 'doc': 'intent'})
+        self.assertEqual(self.classify_from(base), {'change': 'CT-002-undo-status', 'kind': 'gate', 'doc': 'intent',
+                                                    'path': 'intent/CT-002-undo-status/intent.md'})
 
-    def test_a_correction_to_an_existing_spec_is_reviewed_as_a_spec(self):
-        self.git('init', '-q')
-        base = self.commit({self.INTENT: '# intent\n', self.SPEC: '# spec\n'})
-        self.commit({self.SPEC: '# spec, fixed\n', 'README.md': 'y'})
-        self.assertEqual(self.classify_from(base), {'change': 'CT-001-status', 'kind': 'gate', 'doc': 'spec'})
+    PLAN = 'intent/CT-001-status/plan.md'
 
-    def test_an_added_document_wins_over_edits(self):
-        self.git('init', '-q')
-        base = self.commit({self.INTENT: '# intent\n', self.SPEC: '# spec\n'})
-        self.commit({self.SPEC: '# spec, fixed\n', 'intent/CT-001-status/plan.md': '# plan\n'})
-        self.assertEqual(self.classify_from(base), {'change': 'CT-001-status', 'kind': 'gate', 'doc': 'plan'})
+    def spec(self, body, *changes):
+        return body + '\n\n' + spec_doc.section(list(changes)) + '\n'
 
-    def test_corrections_to_two_documents_must_be_split(self):
+    def test_a_spec_that_gains_a_change_is_that_changes_design(self):
         self.git('init', '-q')
-        plan = 'intent/CT-001-status/plan.md'
-        base = self.commit({self.INTENT: '# i\n', self.SPEC: '# s\n', plan: '# p\n'})
-        self.commit({self.SPEC: '# s2\n', plan: '# p2\n'})
+        base = self.commit({self.INTENT: '# intent\n', 'intent/CT-002-more/intent.md': '# more\n',
+                            spec_doc.PATH: self.spec('# Spec', 'CT-001-status')})
+        self.commit({spec_doc.PATH: self.spec('# Spec, more', 'CT-001-status', 'CT-002-more'),
+                     'intent/CT-002-more/decisions.json': '{"decisions": []}'})
+        self.assertEqual(self.classify_from(base), {'change': 'CT-002-more', 'kind': 'gate', 'doc': 'spec', 'path': 'spec/spec.md'})
+
+    def test_the_first_spec_is_a_design(self):
+        self.git('init', '-q')
+        base = self.commit({self.INTENT: '# intent\n'})
+        self.commit({spec_doc.PATH: self.spec('# Spec', 'CT-001-status')})
+        self.assertEqual(self.classify_from(base), {'change': 'CT-001-status', 'kind': 'gate', 'doc': 'spec', 'path': 'spec/spec.md'})
+
+    def test_moving_a_per_change_spec_into_the_one_spec_is_a_design(self):
+        self.git('init', '-q')
+        base = self.commit({self.INTENT: '# intent\n', self.SPEC: '# old spec\n'})
+        self.commit({spec_doc.PATH: self.spec('# Spec', 'CT-001-status')}, remove=[self.SPEC])
+        self.assertEqual(self.classify_from(base), {'change': 'CT-001-status', 'kind': 'gate', 'doc': 'spec', 'path': 'spec/spec.md'})
+
+    def test_a_correction_to_the_spec_is_reviewed_under_its_latest_change(self):
+        self.git('init', '-q')
+        base = self.commit({self.INTENT: '# intent\n', spec_doc.PATH: self.spec('# Spec', 'CT-001-status')})
+        self.commit({spec_doc.PATH: self.spec('# Spec, fixed', 'CT-001-status'), 'README.md': 'y'})
+        self.assertEqual(self.classify_from(base), {'change': 'CT-001-status', 'kind': 'gate', 'doc': 'spec', 'path': 'spec/spec.md'})
+
+    def test_dropping_a_change_from_the_spec_is_refused(self):
+        self.git('init', '-q')
+        base = self.commit({spec_doc.PATH: self.spec('# Spec', 'CT-001-status', 'CT-002-more')})
+        self.commit({spec_doc.PATH: self.spec('# Spec', 'CT-001-status')})
+        self.assertEqual(self.classify_from(base), {'change': 'invalid', 'kind': 'invalid', 'reason': 'append-only'})
+
+    def test_a_per_change_spec_is_refused(self):
+        self.git('init', '-q')
+        base = self.commit({self.INTENT: '# intent\n'})
+        self.commit({self.SPEC: '# spec\n'})
+        self.assertEqual(self.classify_from(base), {'change': 'invalid', 'kind': 'invalid', 'reason': 'one-spec'})
+        base = self.git('rev-parse', 'HEAD')
+        self.commit({self.SPEC: '# spec, fixed\n'})
+        self.assertEqual(self.classify_from(base), {'change': 'invalid', 'kind': 'invalid', 'reason': 'one-spec'})
+
+    def test_a_correction_to_a_plan_is_reviewed_as_a_plan(self):
+        self.git('init', '-q')
+        base = self.commit({self.INTENT: '# intent\n', self.PLAN: '# plan\n'})
+        self.commit({self.PLAN: '# plan, fixed\n'})
+        self.assertEqual(self.classify_from(base), {'change': 'CT-001-status', 'kind': 'gate', 'doc': 'plan', 'path': self.PLAN})
+
+    def test_an_added_document_wins_over_corrections(self):
+        self.git('init', '-q')
+        base = self.commit({self.INTENT: '# intent\n', spec_doc.PATH: self.spec('# Spec', 'CT-001-status')})
+        self.commit({spec_doc.PATH: self.spec('# Spec, fixed', 'CT-001-status'), self.PLAN: '# plan\n'})
+        self.assertEqual(self.classify_from(base), {'change': 'CT-001-status', 'kind': 'gate', 'doc': 'plan', 'path': self.PLAN})
+
+    def test_a_design_and_a_plan_in_one_pr_must_be_split(self):
+        self.git('init', '-q')
+        base = self.commit({self.INTENT: '# i\n', 'intent/CT-002-more/intent.md': '# m\n'})
+        self.commit({spec_doc.PATH: self.spec('# Spec', 'CT-002-more'), self.PLAN: '# p\n'})
         self.assertEqual(self.classify_from(base), {'change': 'invalid', 'kind': 'invalid', 'reason': 'split'})
 
     def test_other_files_alone_still_get_no_review(self):

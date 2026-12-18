@@ -1,8 +1,8 @@
 """Stop hook: run the deterministic checks on what the session changed before Claude stops.
 
 Opt-in and local: it does nothing in GitHub Actions, where the workflows run the same checks, or
-unless the project has .claude/harness/lint.json. It lints every spec.md
-and plan.md under intent/ that git shows as changed, and, when lint.json sets stop.command and
+unless the project has .claude/harness/lint.json. It lints the product spec spec/spec.md and every
+spec.md and plan.md under intent/ that git shows as changed, and, when lint.json sets stop.command and
 files outside intent/ changed, runs that command too (for example the project's type check and tests).
 
 Exit 2 with the problems on stderr: Claude Code shows them to Claude, which keeps working.
@@ -36,13 +36,19 @@ def changed(root):
 def problems(root, paths):
     sys.path.insert(0, str(AUTOMATION))
     os.chdir(root)
-    import decisions, spec_lint
+    import decisions, spec_doc, spec_lint
     found = []
     for path in paths:
         m = re.fullmatch(r'intent/([^/]+)/(spec|plan)\.md', path)
-        if not m or not Path(path).is_file():
+        if not Path(path).is_file():
             continue
-        change, kind = m.groups()
+        if path == spec_doc.PATH:
+            carried = spec_doc.applied(Path(path).read_text(encoding='utf-8'))
+            change, kind = (carried[-1] if carried else 'unknown'), 'spec'
+        elif m:
+            change, kind = m.groups()
+        else:
+            continue
         product, own = decisions.load(change)
         found += [f'{path}: {p}' for p in spec_lint.lint(kind, Path(path).read_text(encoding='utf-8'), change, own, product=product)]
     rules = spec_lint.config()

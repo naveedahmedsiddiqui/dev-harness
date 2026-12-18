@@ -1,8 +1,9 @@
 """Deterministic checks on a spec or plan, run before any reviewer. Runs no model.
 
 Usage: spec_lint.py spec|plan CHANGE [FILE [LEDGER]]
-         FILE: the document, when it is not intent/<change>/<stage>.md (a PR's copy, a draft)
-         LEDGER: the change's decisions.json, when it is not beside the document
+         FILE: the document, when it is not the product spec spec/spec.md or intent/<change>/plan.md
+               (a PR's copy, a draft)
+         LEDGER: the change's decisions.json, when it is not intent/<change>/decisions.json
 Env:   HARNESS_CHANGE_PREFIX   finds the product ledger
        GITHUB_STEP_SUMMARY     if set, the result is added to it
 
@@ -24,7 +25,7 @@ The rules come from config/lint.json; a project may replace any key in .claude/h
 """
 import json, os, re, sys
 from pathlib import Path
-import decisions as ledger
+import decisions as ledger, spec_doc
 
 CONFIG = Path(__file__).resolve().parents[1]/'config'/'lint.json'
 OVERRIDE = Path('.claude/harness/lint.json')
@@ -108,8 +109,12 @@ def lint(kind, text, change, ledger_entries=None, rules=None, product=()):
             add('LINT-1', 1, f'the {kind} has no "{wanted}" section.')
     # Decisions: the generated section matches the ledger.
     entries = ledger_entries if ledger_entries is not None else ledger.read(ledger.ledger_path(change))
+    # The product spec has no decisions section; it lists the intents it carries instead.
     current = ledger.generated(text)
-    if current is None:
+    if kind == 'spec':
+        if spec_doc.generated(text) is None or not spec_doc.applied(text):
+            add('LINT-12', len(lines), 'the spec has no generated "Intents applied" section listing the changes it carries.')
+    elif current is None:
         add('LINT-5', len(lines), 'the generated decisions section is missing; run decisions.py sync.')
     elif current != ledger.section(entries):
         line = text[:text.find(ledger.START)].count('\n') + 1
@@ -199,7 +204,7 @@ CODES = {'LINT-1': 'required sections', 'LINT-2': 'every requirement has an acce
          'LINT-3': 'no ID defined twice', 'LINT-4': 'references resolve', 'LINT-5': 'decisions section matches the ledger',
          'LINT-6': 'build-plan entities defined', 'LINT-7': 'tables have a primary key', 'LINT-8': 'no duplicate columns',
          'LINT-9': 'foreign keys say ON DELETE', 'LINT-10': 'plan carries its SQL migration',
-         'LINT-11': 'settings are in the release contract'}
+         'LINT-11': 'settings are in the release contract', 'LINT-12': 'the spec lists the intents it carries'}
 
 def report(kind, change, problems):
     head = f'## Lint: {kind} for {change} — ' + (f'{len(problems)} problem(s)' if problems else 'passes')
@@ -209,10 +214,10 @@ def main(argv):
     if len(argv) not in (2, 3, 4) or argv[0] not in ('spec', 'plan'):
         sys.exit(__doc__)
     kind, change = argv[0], argv[1]
-    file = Path(argv[2]) if len(argv) > 2 else Path('intent', change, kind + '.md')
+    file = Path(argv[2]) if len(argv) > 2 else Path(spec_doc.document_path(change, kind))
     if not file.is_file():
         sys.exit(f'No {kind} at {file.as_posix()}.')
-    own_path = Path(argv[3]) if len(argv) > 3 else file.parent/ledger.FILE
+    own_path = Path(argv[3]) if len(argv) > 3 else Path('intent', change, ledger.FILE)
     product, own = ledger.load(change, own_path=own_path)
     problems = lint(kind, file.read_text(encoding='utf-8'), change, own, product=product)
     text = report(kind, change, problems)

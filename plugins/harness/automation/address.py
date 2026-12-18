@@ -15,11 +15,11 @@ OUT_DIR/fix.patch, for publish_answers.py in a job without a model.
 """
 import json, os, re, shutil, subprocess, sys
 from pathlib import Path
-import decisions as ledger, scope
+import decisions as ledger, scope, spec_doc
 from stage import ask, failure_reason, log_untrusted, draft_review, self_check_rounds, summary_note, writer_options, SELF_CHECK
 
 ACTIONS = ('fix', 'explain', 'push_back')
-DOCUMENT = re.compile(r'intent/[^/]+/(product|intent|spec|plan)\.md')
+DOCUMENT = re.compile(r'intent/[^/]+/(product|intent|spec|plan)\.md|(spec)/spec\.md')
 OWNERS = {'product': 'principal-reviewer', 'intent': 'principal-reviewer', 'spec': 'designer', 'plan': 'planner'}
 SCOPES = {'product': 'product', 'intent': 'intent', 'spec': 'design', 'plan': 'plan'}  # the stage name scope.py uses
 TRUSTED_PATHS = ('.claude', 'CLAUDE.md', 'REVIEW.md', '.mcp.json')
@@ -53,12 +53,12 @@ def git(*args, text=True):
     return subprocess.run(['git', *args], check=True, stdout=subprocess.PIPE, encoding='utf-8' if text else None).stdout
 
 def own_document(job):
-    return f"intent/{job['change']}/{job['doc']}.md" if job['kind'] == 'gate' else ''
+    return spec_doc.document_path(job['change'], job['doc']) if job['kind'] == 'gate' else ''
 
 def owner(path):
     """The persona for a thread, by the file it is on."""
     m = DOCUMENT.fullmatch(path)
-    return OWNERS[m.group(1)] if m else 'principal-reviewer'
+    return OWNERS[m.group(1) or m.group(2)] if m else 'principal-reviewer'
 
 def fix_kind(job, path):
     """How a thread can be fixed: 'document', 'code', or '' when only a reply is possible."""
@@ -126,6 +126,8 @@ def edit_document(path, edits):
         return "the edit would change the document's Owner or Status line, or a product intent's Category line, which only a person may do"
     if ledger.generated(before) != ledger.generated(text):
         return 'the edit would change the generated decisions section, which comes from decisions.json and owner rulings'
+    if spec_doc.generated(before) != spec_doc.generated(text):
+        return 'the edit would change the generated "Intents applied" section, which the harness keeps'
     if text == before:
         return 'the edit changes nothing'
     with file.open('w', encoding='utf-8', newline='') as f:

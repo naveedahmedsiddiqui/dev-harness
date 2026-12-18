@@ -1,6 +1,6 @@
 ---
 name: planner
-description: Plan an approved feature specification.
+description: Plan what one accepted intent adds or changes in the product spec.
 tools: Read, Glob, Grep, StructuredOutput
 skills: [harness:principal, harness:security-standards, security, harness:compliance, harness:ethics, harness:architecture, harness:data-model, harness:data-performance, harness:delivery-operations]
 ---

@@ -2,19 +2,26 @@
 
 Usage: classify.py BASE HEAD BRANCH SAME_REPO
 
-Writes change=, kind=, doc= and reason= to GITHUB_OUTPUT:
+Writes change=, kind=, doc=, path= and reason= to GITHUB_OUTPUT:
   kind=build    generated implementation branch automation/<change>/build-<sha12>
-  kind=gate     the PR adds exactly one stage document intent/<change>/{intent,spec,plan}.md,
-                or the product intent intent/<PREFIX>-000-<name>/product.md (doc=product);
-                or it adds none and changes exactly one existing spec or plan
+  kind=gate     the PR proposes exactly one stage document: it adds intent/<change>/{intent,plan}.md
+                or the product intent intent/<PREFIX>-000-<name>/product.md (doc=product), or it
+                changes the product spec spec/spec.md so that its "Intents applied" list gains one
+                change (doc=spec, that change). With none of those, a PR that corrects the spec
+                (reviewed under the latest change it lists) or one existing plan gets that stage's
+                review. path= is the document's path.
   kind=invalid  reason=append-only: the PR changes or deletes an intent or the product intent
-                that is already on main. Intents are an append-only history: a later change,
-                even one that reverses an earlier intent, is a new intent.
-                reason=split: the PR adds stage documents for more than one stage or change,
-                or changes more than one existing spec or plan
+                that is already on main, or drops a change from the spec's "Intents applied".
+                Intents are an append-only history: a later change, even one that reverses an
+                earlier intent, is a new intent.
+                reason=one-spec: the PR adds or changes a per-change intent/<change>/spec.md. The
+                whole product has one spec, spec/spec.md.
+                reason=split: the PR proposes documents for more than one stage or change, or
+                corrects more than one document
   (empty)       nothing to review, including every PR from a fork
 """
 import os, re, subprocess, sys
+import spec_doc
 # The project sets its change-ID prefix, e.g. HARNESS_CHANGE_PREFIX=CT for CT-002-some-change.
 prefix = os.environ.get('HARNESS_CHANGE_PREFIX', '')
 if not re.fullmatch(r'[A-Z][A-Z0-9]*', prefix):
@@ -33,21 +40,43 @@ def classify(base, head, branch, same_repo):
         paths = subprocess.check_output(['git','diff','--no-renames',f'--diff-filter={kinds}','--name-only','-z',
                                          f'{base}...{head}','--','intent/']).decode().split('\0')
         return [tuple(g for g in m.groups() if g) for m in map(document.fullmatch, paths) if m]
+    def invalid(reason):
+        return {'change': 'invalid', 'kind': 'invalid', 'reason': reason}
     # Intents are history: once on main, an intent or the product intent never changes.
     if [d for d in changed('MD') if d[1] in ('intent', 'product')]:
-        return {'change': 'invalid', 'kind': 'invalid', 'reason': 'append-only'}
-    # A document the PR adds decides the review. With none added, a correction to an existing
-    # spec or plan gets the same review that document had when it was added.
-    docs = changed('A') or changed('M')
+        return invalid('append-only')
+    # One spec for the whole product. A per-change spec may only be removed, when it moves there.
+    if [d for d in changed('AM') if d[1] == 'spec']:
+        return invalid('one-spec')
+    proposed, corrected = changed('A'), [d for d in changed('M') if d[1] == 'plan']
+    if subprocess.check_output(['git', 'diff', '--name-only', f'{base}...{head}', '--', spec_doc.PATH]).strip():
+        added, removed = spec_doc.compare(show(base, spec_doc.PATH), show(head, spec_doc.PATH))
+        if removed:
+            return invalid('append-only')
+        if added:
+            proposed += [(c, 'spec') for c in added]
+        elif spec_doc.applied(show(head, spec_doc.PATH)):
+            corrected.append((spec_doc.applied(show(head, spec_doc.PATH))[-1], 'spec'))
+        else:
+            return invalid('split')  # a spec with no change listed cannot be reviewed against an intent
+    # A document the PR proposes decides the review. With none, a correction gets the review that
+    # document had when it was proposed.
+    docs = proposed or corrected
     if not docs:
         return {}
     if len(docs) > 1:
-        return {'change': 'invalid', 'kind': 'invalid', 'reason': 'split'}
-    return {'change': docs[0][0], 'kind': 'gate', 'doc': docs[0][1]}
+        return invalid('split')
+    change, doc = docs[0]
+    return {'change': change, 'kind': 'gate', 'doc': doc, 'path': spec_doc.document_path(change, doc)}
+
+def show(commit, path):
+    """The file at a commit, or '' when it is not there."""
+    result = subprocess.run(['git', 'show', f'{commit}:{path}'], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    return result.stdout.decode('utf-8') if result.returncode == 0 else ''
 
 if __name__ == '__main__':
     result = classify(*sys.argv[1:])
     with open(os.environ['GITHUB_OUTPUT'], 'a') as f:
-        for key in ('change', 'kind', 'doc', 'reason'):
+        for key in ('change', 'kind', 'doc', 'path', 'reason'):
             print(f'{key}={result.get(key, "")}', file=f)
     print(result)

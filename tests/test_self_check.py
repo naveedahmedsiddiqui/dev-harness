@@ -8,13 +8,13 @@ sys.path.insert(0, str(ROOT / 'plugins/harness/automation'))
 sys.path.insert(0, str(ROOT / 'tests'))
 import stage
 from test_reviews import finding, report, write_product
-import decisions
-
-def published(body):
-    """The spec as written: the draft, then the generated decisions section."""
-    return body + '\n\n' + decisions.section([]) + '\n'
+import decisions, spec_doc
 
 CHANGE = 'CT-001-status'
+
+def published(body):
+    """The product spec as written: the draft, then the generated "Intents applied" section."""
+    return body + '\n\n' + spec_doc.section([CHANGE]) + '\n'
 
 class SelfCheckTests(unittest.TestCase):
     def setUp(self):
@@ -67,7 +67,7 @@ class SelfCheckTests(unittest.TestCase):
         self.run_stage('design')
         spec_roster = [r for r, _ in stage.summarize_reviews.load_reviewers('spec')]
         self.assertEqual(self.roles(), ['researcher', 'designer'] + spec_roster)
-        self.assertEqual(Path('intent', CHANGE, 'spec.md').read_text(encoding='utf-8'), published('# Spec\nfirst'))
+        self.assertEqual(Path(spec_doc.PATH).read_text(encoding='utf-8'), published('# Spec\nfirst'))
         self.assertIn(published('# Spec\nfirst'), self.seen_drafts)
         self.assertFalse(stage.SELF_CHECK.exists())
 
@@ -79,7 +79,7 @@ class SelfCheckTests(unittest.TestCase):
         self.assertEqual(len(designer), 2)
         self.assertIn('No index on audit', designer[1])
         self.assertIn('do not decide it', designer[1])
-        self.assertEqual(Path('intent', CHANGE, 'spec.md').read_text(encoding='utf-8'), published('# Spec\nrevised'))
+        self.assertEqual(Path(spec_doc.PATH).read_text(encoding='utf-8'), published('# Spec\nrevised'))
         self.assertFalse(stage.SELF_CHECK.exists())
 
     def test_the_plan_is_checked_by_the_plan_roster(self):
@@ -94,7 +94,7 @@ class SelfCheckTests(unittest.TestCase):
         self.drafts = ['# Spec\nfirst', {'edits': [{'old_text': 'not in the draft', 'new_text': 'x'}], 'decisions': []}]
         self.verdicts['ethics-reviewer'] = [report('block', [finding('blocking')])]
         self.run_stage('design')
-        self.assertEqual(Path('intent', CHANGE, 'spec.md').read_text(encoding='utf-8'), published('# Spec\nfirst'))
+        self.assertEqual(Path(spec_doc.PATH).read_text(encoding='utf-8'), published('# Spec\nfirst'))
 
     def test_zero_rounds_turns_it_off_and_bad_values_stop(self):
         os.environ['HARNESS_SELF_CHECK_ROUNDS'] = '0'
