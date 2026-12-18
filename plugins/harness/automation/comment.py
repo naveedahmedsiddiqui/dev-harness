@@ -8,7 +8,7 @@ Reports are REPORTS_DIR/<stage>/<persona>.json, as stage.py writes them. The sum
 every reviewer on the roster, so it is posted even when no report was saved.
 """
 import json, os, re, sys, urllib.request
-import summarize_reviews
+import previous, summarize_reviews
 
 LIMIT = 60000  # GitHub rejects comment bodies over 65536 characters
 BOT = 'github-actions[bot]'
@@ -29,12 +29,13 @@ def api(method, path, body=None):
 def marker(role):
     return f'<!-- {MARKER}:{role} -->'
 
-def render(role, text, head, run_url):
+def render(role, text, head, run_url, data=''):
     # Model text quotes untrusted documents: stop it from @-mentioning (notifying) anyone.
     text = text.replace('@', '@​')
     if len(text) > LIMIT:
         text = text[:LIMIT] + f'\n\n... Report truncated. The full report is in the run log.'
-    return (f'{marker(role)}\n{text}\n\n---\n'
+    # data: the report's findings in a hidden line, which the next round reads back (previous.py).
+    return (f'{marker(role)}\n' + (data + '\n' if data else '') + f'{text}\n\n---\n'
             f'Automated agent review of `{head[:12]}`. Advisory evidence, not an approval. [Run log]({run_url})')
 
 def existing_comments(repo, pr):
@@ -62,8 +63,8 @@ def main(stage, folder):
     result = os.environ.get('CHECK_RESULT', '')
     current = existing_comments(repo, pr)
 
-    def post(role, text):
-        body = render(role, text, head, os.environ['RUN_URL'])
+    def post(role, text, data=''):
+        body = render(role, text, head, os.environ['RUN_URL'], data)
         if role in current:
             done = api('PATCH', f'/repos/{repo}/issues/comments/{current[role]}', {'body': body})
         else:
@@ -74,7 +75,7 @@ def main(stage, folder):
 
     # The summary goes first, so it is above the reports. Its links are added at the end.
     post('summary', summarize_reviews.summary_markdown(stage, reports, result, note=note, rulings=rulings))
-    links = {role: post(role, summarize_reviews.report_markdown(r)) for role, r in reports.items() if r}
+    links = {role: post(role, summarize_reviews.report_markdown(r), previous.data(MARKER, head, r)) for role, r in reports.items() if r}
     for role, r in reports.items():
         if r is None and role in current:
             # Otherwise the report on an earlier commit would still look current.

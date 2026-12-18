@@ -217,11 +217,15 @@ def load_rulings(stage, folder):
             and isinstance(r.get('author'), str)]
 
 def load_self_check(stage, folder):
-    """Whether the PR carried the self-check's findings file, as stage.py recorded it."""
+    """Which findings the reviewers verified first, as stage.py recorded it: 'self-check' (the PR's
+    findings file), 'previous-round' (the previous PR review round's), or '' for none."""
     try:
-        return bool(json.loads((Path(folder)/stage/'_self_check.json').read_text(encoding='utf-8')).get('present'))
-    except (OSError, ValueError, AttributeError):
-        return False
+        value = json.loads((Path(folder)/stage/'_self_check.json').read_text(encoding='utf-8'))
+    except (OSError, ValueError):
+        return ''
+    if not isinstance(value, dict) or not value.get('present'):
+        return ''
+    return 'previous-round' if value.get('source') == 'previous-round' else 'self-check'
 
 def first_at_pr(reports):
     """Blocking findings that no self-check finding led to, grouped by check ID: {check: count}."""
@@ -255,7 +259,8 @@ def report_markdown(report):
             if f.get('ruling'):
                 text += f"\n\n**Owner ruling:** {f['ruling']} covers this, so it does not block."
             if f.get('self_check'):
-                text += f"\n\n**Self-check:** continues {f['self_check']}."
+                earlier = 'Previous round' if f['self_check'].startswith('R') else 'Self-check'
+                text += f"\n\n**{earlier}:** continues {f['self_check']}."
             parts.append(text)
     else:
         parts.append('**Nothing to raise:** '+report['no_findings_reason'].strip())
@@ -331,9 +336,14 @@ def summary_markdown(stage, reports, check_result='', links=None, note='', rulin
     if self_check:
         first = first_at_pr(reports)
         carried = sum(1 for r in reports.values() if r for f in r['findings'] if f.get('self_check'))
-        lines += ['', f"Self-check: the reviewers read its findings file first. {carried} finding(s) continue a self-check finding; "
-                  + (f"blockers first raised at PR time, by check: {', '.join(f'{cell(k, 12)} ×{n}' for k, n in first.items())}."
-                     if first else 'no blocker was first raised at PR time.')]
+        if self_check == 'previous-round':
+            lines += ['', f"Previous round: the reviewers checked its findings first. {carried} finding(s) continue one; "
+                      + (f"new blockers this round, by check: {', '.join(f'{cell(k, 12)} ×{n}' for k, n in first.items())}."
+                         if first else 'no new blocker this round.')]
+        else:
+            lines += ['', f"Self-check: the reviewers read its findings file first. {carried} finding(s) continue a self-check finding; "
+                      + (f"blockers first raised at PR time, by check: {', '.join(f'{cell(k, 12)} ×{n}' for k, n in first.items())}."
+                         if first else 'no blocker was first raised at PR time.')]
     proposed = [(p, f) for p, r in reports.items() if r for f in r['findings'] if f.get('new_check')]
     if proposed:
         lines += ['', 'Proposed new checks: blockers that named no check the reviewer was given, so they count as advisory. '
