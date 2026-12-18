@@ -1,6 +1,5 @@
 # <PREFIX>-000: <Product name>
 Owner: @<owner>
-Status: draft
 Category: <one of the categories in the harness's config/categories.json, e.g. Insurance>
 Sector: <the exact sector, e.g. Property and casualty insurance, claim servicing>
 

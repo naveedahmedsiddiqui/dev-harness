@@ -4,7 +4,7 @@ The harness turns approved stage documents into proposals for human review, and 
 
 ## What counts as approval
 
-Use a protected main branch. A human approves a PR, then GitHub merges the first version of exactly one stage document for that change. Status text inside a Markdown file has no authority. Each new document for a given change belongs in a separate PR. The router supports distinct changes in one push. The initial repository import is ignored.
+Use a protected main branch. A human approves a PR, then GitHub merges the first version of exactly one stage document for that change. The PR approval and merge is the approval: documents carry no status or approval record, and status text inside a Markdown file has no authority. The decisions ledger holds real owner questions only; it refuses an open question that just asks the owner to approve or sign off the document or PR under review, and the harness drops such questions from the reviewers' reports. Each new document for a given change belongs in a separate PR. The router supports distinct changes in one push. The initial repository import is ignored.
 
 ## Intents are an append-only history
 

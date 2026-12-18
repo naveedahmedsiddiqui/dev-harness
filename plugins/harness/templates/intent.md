@@ -1,6 +1,5 @@
 # <PREFIX>-NNN: <title>
 Owner: @<owner>
-Status: draft
 
 ## Problem
 <What is wrong or missing today, for whom, and the evidence.>
