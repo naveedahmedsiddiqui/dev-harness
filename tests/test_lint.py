@@ -117,13 +117,21 @@ class SpecLint(Folder):
     def test_references_to_earlier_rulings_name_their_change_and_resolve(self):
         Path('intent', CHANGE, 'decisions.json').write_text(json.dumps({'decisions': [
             {'id': 'D3', 'question': 'Q?', 'status': 'ruled', 'ruling': 'R.', 'ruled_by': 'owner', 'link': ''}]}), encoding='utf-8')
+        own = [decisions.entry({'id': 'D3', 'question': 'Q?', 'status': 'ruled', 'ruling': 'R.', 'ruled_by': 'owner'}, 'x')]
         one = SPEC + '\n' + spec_doc.section([CHANGE]) + '\n'
-        self.assertNotIn('LINT-4', self.codes(one.replace('See R9.', 'See R1; per CT-001 D3.'), []))
-        self.assertIn('LINT-4', self.codes(one.replace('See R9.', 'See R1; per CT-001 D8.'), []))
+        self.assertNotIn('LINT-4', self.codes(one.replace('See R9.', 'See R1; per CT-001 D3.'), own))
+        self.assertIn('LINT-4', self.codes(one.replace('See R9.', 'See R1; per CT-001 D8.'), own))
         two = SPEC + '\n' + spec_doc.section([CHANGE, 'CT-002-more']) + '\n'
-        found = spec_lint.lint('spec', two.replace('See R9.', 'See R1; per ruling D3.'), CHANGE, [])
+        found = spec_lint.lint('spec', two.replace('See R9.', 'See R1; per ruling D3.'), CHANGE, own)
         self.assertTrue(any('D3 does not say whose decision it is' in f for f in found), found)
-        self.assertNotIn('LINT-4', self.codes(two.replace('See R9.', 'See R1; per CT-001 D3.'), []))
+        self.assertNotIn('LINT-4', self.codes(two.replace('See R9.', 'See R1; per CT-001 D3.'), own))
+
+    def test_the_changes_own_references_resolve_in_the_ledger_given_to_lint(self):
+        # In CI the working tree is the base branch; the PR's ledger, with its new entries, is passed in.
+        text = SPEC.replace('See R9.', 'See R1; per CT-001 D7.') + '\n' + spec_doc.section([CHANGE]) + '\n'
+        new = [decisions.entry({'id': 'D7', 'question': 'Q?', 'status': 'ruled', 'ruling': 'R.', 'ruled_by': 'owner'}, 'x')]
+        self.assertNotIn('LINT-4', self.codes(text, new))
+        self.assertIn('LINT-4', self.codes(text, []))
 
     def test_a_plan_may_be_required_to_carry_sql(self):
         self.config({'plan': {'require_sql': True}})
