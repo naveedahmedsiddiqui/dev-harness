@@ -114,6 +114,17 @@ class SpecLint(Folder):
         self.assertNotIn('LINT-5', self.codes('# Plan\n\n' + decisions.section(entries) + '\n', entries, kind='plan'))
         self.assertIn('LINT-4', self.codes(SPEC.replace('See R9.', 'See decision D4.'), []))
 
+    def test_references_to_earlier_rulings_name_their_change_and_resolve(self):
+        Path('intent', CHANGE, 'decisions.json').write_text(json.dumps({'decisions': [
+            {'id': 'D3', 'question': 'Q?', 'status': 'ruled', 'ruling': 'R.', 'ruled_by': 'owner', 'link': ''}]}), encoding='utf-8')
+        one = SPEC + '\n' + spec_doc.section([CHANGE]) + '\n'
+        self.assertNotIn('LINT-4', self.codes(one.replace('See R9.', 'See R1; per CT-001 D3.'), []))
+        self.assertIn('LINT-4', self.codes(one.replace('See R9.', 'See R1; per CT-001 D8.'), []))
+        two = SPEC + '\n' + spec_doc.section([CHANGE, 'CT-002-more']) + '\n'
+        found = spec_lint.lint('spec', two.replace('See R9.', 'See R1; per ruling D3.'), CHANGE, [])
+        self.assertTrue(any('D3 does not say whose decision it is' in f for f in found), found)
+        self.assertNotIn('LINT-4', self.codes(two.replace('See R9.', 'See R1; per CT-001 D3.'), []))
+
     def test_a_plan_may_be_required_to_carry_sql(self):
         self.config({'plan': {'require_sql': True}})
         plan = '# Plan\n\n' + SECTION + '\n'

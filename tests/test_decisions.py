@@ -96,6 +96,45 @@ class SignOff(unittest.TestCase):
         for name in ('intent.md', 'product.md'):
             self.assertNotIn('Status:', (root / name).read_text(encoding='utf-8'))
 
+class Earlier(InFolder):
+    def setUp(self):
+        super().setUp()
+        os.environ['HARNESS_CHANGE_PREFIX'] = 'CT'
+        self.write_ledger('CT-001-first', [
+            {'id': 'D1', 'question': 'May the approver edit details after approval?', 'options': ['Yes', 'No'],
+             'status': 'ruled', 'ruling': 'Yes, with a reason.', 'ruled_by': 'owner', 'link': 'https://example.test/r1'},
+            {'id': 'D2', 'question': 'Which accounts test staging?', 'options': [], 'status': 'open'}])
+        self.write_ledger('CT-003-later', [
+            {'id': 'D1', 'question': 'A later question?', 'options': [], 'status': 'ruled', 'ruling': 'Later.', 'ruled_by': 'owner', 'link': ''}])
+
+    def write_ledger(self, change, entries):
+        Path('intent', change).mkdir(parents=True, exist_ok=True)
+        Path('intent', change, 'decisions.json').write_text(json.dumps({'decisions': entries}), encoding='utf-8')
+
+    def test_a_later_change_sees_earlier_rulings_only(self):
+        found = decisions.earlier('CT-002-middle')
+        self.assertEqual([(c, d['id']) for c, d in found], [('CT-001-first', 'D1')])
+
+    def test_the_prompt_lists_earlier_rulings_with_their_change_and_context(self):
+        text = decisions.prompt_text('CT-002-middle')
+        self.assertIn('Earlier rulings', text)
+        self.assertIn('CT-001 D1 [ruled] May the approver edit details after approval?', text)
+        self.assertIn('Options were: Yes; No.', text)
+        self.assertIn('Yes, with a reason.', text)
+        self.assertIn('https://example.test/r1', text)
+        self.assertNotIn('A later question?', text)
+
+    def test_a_question_an_earlier_change_ruled_is_not_asked_again(self):
+        added = decisions.add_open([], [{'question': 'May the approver edit details after approval?'},
+                                        {'question': 'A new question?'}], decisions.earlier('CT-002-middle'))
+        self.assertEqual([d['question'] for d in added], ['A new question?'])
+
+    def test_a_qualified_reference_resolves_in_its_change_ledger(self):
+        self.assertEqual(decisions.resolve('CT-001 D1')['ruling'], 'Yes, with a reason.')
+        self.assertEqual(decisions.resolve('CT-001-first D1')['ruling'], 'Yes, with a reason.')
+        self.assertIsNone(decisions.resolve('CT-001 D9'))
+        self.assertIsNone(decisions.resolve('CT-009 D1'))
+
 class Section(unittest.TestCase):
     def test_new_questions_get_the_next_ids_once(self):
         found = decisions.add_open([decisions.entry(item('D3'), 'x')], [{'question': 'New?', 'options': ['x']}, {'question': ' new? '}])

@@ -179,11 +179,23 @@ def lint(kind, text, change, ledger_entries=None, rules=None, product=()):
                 add('LINT-6', 1, f'the build plan\'s entity {entity} is not defined in the spec (name it as `{entity}` or in the ERD, with its table or the change that creates it).')
     if own.get('require_sql') and not re.search(r'^```sql\s*$', text, re.M):
         add('LINT-10', 1, f'the {kind} has no ```sql block with its schema.')
-    # Decision references.
+    # Decision references. A reference to an earlier change's ruling names its change ("HP-001 D34")
+    # and must resolve in that change's ledger. Once the product spec carries more than one change,
+    # every reference names its change, because each change numbers its decisions from D1.
+    qualified = re.compile(r'\b([A-Z][A-Z0-9]*-[0-9]{3})(?:-[a-z0-9]+)*\s+(D[1-9][0-9]{0,3})\b')
+    carried = spec_doc.applied(text) if kind == 'spec' else []
     for n, line in enumerate(lines, 1):
-        for i in re.findall(r'\bdecision (D[1-9][0-9]{0,3})\b', line):
-            if i not in known_decisions:
-                add('LINT-4', n, f'decision {i} is referred to but not in the ledger.')
+        for c, i in qualified.findall(line):
+            if ledger.resolve(f'{c} {i}') is None:
+                add('LINT-4', n, f'{c} {i} is referred to but not in {c}\'s ledger.')
+        bare = qualified.sub('', line)
+        if len(carried) > 1:
+            for i in re.findall(r'(?<![\w-])(D[1-9][0-9]{0,3})\b', bare):
+                add('LINT-4', n, f'{i} does not say whose decision it is; write it with its change, such as "{ledger.short(carried[-1])} {i}".')
+        else:
+            for i in re.findall(r'\bdecision (D[1-9][0-9]{0,3})\b', bare):
+                if i not in known_decisions:
+                    add('LINT-4', n, f'decision {i} is referred to but not in the ledger.')
     settings = rules.get('settings') or {}
     if settings.get('contract'):
         contract_file = Path(settings['contract'])

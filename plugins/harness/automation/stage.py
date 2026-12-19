@@ -320,7 +320,7 @@ def with_ledger(change, doc, entries, kind='plan'):
 
     A plan carries the change's decisions section. The product spec carries none: it gets its
     "Intents applied" section instead, the changes the spec on main carries and then this one."""
-    entries = ledger.add_open(entries, doc.get('decisions') or [])
+    entries = ledger.add_open(entries, doc.get('decisions') or [], ledger.earlier(change))
     try:
         if kind == 'spec':
             current = Path(spec_doc.PATH).read_text(encoding='utf-8') if Path(spec_doc.PATH).is_file() else ''
@@ -414,7 +414,7 @@ def self_check_document(context, change, name, author, prompt, schema, text, ent
                 # New owner questions go to the ledger now, not to the writer.
                 fresh = [d for d in asked if not d['ledger_id']]
                 if fresh:
-                    entries = ledger.add_open(entries, fresh)
+                    entries = ledger.add_open(entries, fresh, ledger.earlier(change))
                     if stage != 'spec':  # the product spec carries no decisions section
                         text = ledger.place(text, entries).strip()
             elif not verify_review(here, stage, items, round_no):
