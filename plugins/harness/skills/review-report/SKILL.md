@@ -39,6 +39,7 @@ The prompt may include the decisions ledger: the owner's open questions and ruli
 - **Never ask for a sign-off.** The owner's approval of the PR, and its merge, is the approval of the document or code under review. Don't ask the owner to approve, accept or sign off the document, the PR or a draft, and don't treat "Status: draft" or a missing approval record as an open question. The ledger refuses such entries.
 - **Block** only when the draft decides a question that is open in the ledger, contradicts a ruled decision, or leaves out what a ruled decision requires. Cite the id in the finding.
 - **A ruled decision is settled.** Don't raise it again. Apply its ruling as you would a written constraint.
+- **Earlier changes' rulings count too.** The prompt may list "Earlier rulings" from earlier changes' ledgers, each with its change, question, options and ruling. Before putting a question in `decisions_needed`, check them. When one already settles it, apply it and cite it with its change, such as "HP-001 D34", and don't ask again. Ask only a new question; when the draft would go against an earlier ruling, the question names that ruling and why it may no longer fit.
 - **A deferred decision is still the owner's.** The owner chose to rule later, by its due point; the check enforces that. Treat it as open: block only when the draft decides it, and don't list it again in `decisions_needed`.
 - Don't repeat in `decisions_needed` what an earlier reviewer's report already lists.
 
