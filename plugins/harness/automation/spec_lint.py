@@ -186,7 +186,12 @@ def lint(kind, text, change, ledger_entries=None, rules=None, product=()):
     carried = spec_doc.applied(text) if kind == 'spec' else []
     for n, line in enumerate(lines, 1):
         for c, i in qualified.findall(line):
-            if ledger.resolve(f'{c} {i}') is None:
+            # The change's own references resolve in the ledger given to lint: in CI that is the PR's
+            # copy, while the working tree holds the base branch, which may not have the new entries.
+            if c == ledger.short(change):
+                if i not in {d['id'] for d in entries}:
+                    add('LINT-4', n, f'{c} {i} is referred to but not in {c}\'s ledger.')
+            elif ledger.resolve(f'{c} {i}') is None:
                 add('LINT-4', n, f'{c} {i} is referred to but not in {c}\'s ledger.')
         bare = qualified.sub('', line)
         if len(carried) > 1:
