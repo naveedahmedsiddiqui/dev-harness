@@ -4,6 +4,9 @@ Usage: route.py BEFORE AFTER      (push: the design for each newly added intent,
                                    change the product spec newly lists under "Intents applied")
        route.py --retry CHANGE    (manual retry: the stage after CHANGE's latest document)
 
+HARNESS_BUILD_STAGE=false (intent-flow's build-stage input) turns the build stage off without removing
+it: a merged spec starts no build, and a retry that would build is refused. Designs still start.
+
 There is no plan stage: the spec is detailed enough to build from, and the build PR carries a change
 summary for its reviewers. A plan.md merged before this (a change already in flight) still starts its build.
 """
@@ -18,6 +21,10 @@ change_id = prefix + r'-[0-9]+-[a-z0-9]+(?:-[a-z0-9]+)*'
 pattern = re.compile(r'intent/(' + change_id + r')/(intent|plan)\.md')
 order = ['intent', 'spec', 'plan']
 next_stage = {'intent': 'design', 'spec': 'build', 'plan': 'build'}
+build_stage = os.environ.get('HARNESS_BUILD_STAGE', 'true').strip().lower()
+if build_stage not in ('true', 'false'):
+    sys.exit('HARNESS_BUILD_STAGE must be true or false, not ' + repr(build_stage))
+build_on = build_stage == 'true'
 
 def spec_at(commit=None):
     """The product spec in the working tree, or at a commit; '' when there is none."""
@@ -50,6 +57,8 @@ if sys.argv[1] == '--retry':
     if not accepted:
         sys.exit('No accepted documents for ' + change)
     require_upstream(change, accepted[-1])
+    if next_stage[accepted[-1]] == 'build' and not build_on:
+        sys.exit(f'The build stage is turned off for this project (build-stage: false); {change} is not built.')
     rows[change] = {'change': change, 'stage': next_stage[accepted[-1]]}
 else:
     before, after = sys.argv[1:]
@@ -62,6 +71,9 @@ else:
         if change in rows:
             sys.exit('Merge intent, spec and plan in separate reviewed PRs: ' + change)
         require_upstream(change, artifact)
+        if next_stage[artifact] == 'build' and not build_on:
+            print(f'The build stage is turned off for this project (build-stage: false); {change} is not built.', file=sys.stderr)
+            continue
         rows[change] = {'change': change, 'stage': next_stage[artifact]}
 with open(os.environ['GITHUB_OUTPUT'],'a') as f:
     print('rows='+json.dumps(list(rows.values())),file=f)
