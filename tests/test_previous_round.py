@@ -29,6 +29,14 @@ class Data(unittest.TestCase):
         self.assertIsNone(previous.read(MARK, body('principal-reviewer', OLD, [finding('blocking')], name='other-report')))
         self.assertIsNone(previous.read(MARK, f'<!-- {MARK}:principal-reviewer -->\n<!-- {MARK}-data:!!! -->'))
 
+    def test_a_pr_with_several_reviews_reads_back_only_its_own_reviews_comments(self):
+        keyed = body('spec--principal-reviewer', OLD, [finding('blocking')])
+        self.assertEqual(previous.read(MARK, keyed, 'spec')[0], 'principal-reviewer')
+        self.assertIsNone(previous.read(MARK, keyed, 'build'))
+        self.assertIsNone(previous.read(MARK, keyed))
+        self.assertIsNone(previous.read(MARK, body('data-model-reviewer', OLD, [finding('blocking')]), 'spec'))
+        self.assertEqual(previous.read(MARK, body('data-model-reviewer', OLD, [finding('blocking')]))[0], 'data-model-reviewer')
+
     def test_blockers_are_open_and_advisories_stay_advisory(self):
         reports = dict([previous.read(MARK, body('principal-reviewer', OLD, [finding('blocking', check='PR-3'), finding('advisory')])),
                         previous.read(MARK, body('ethics-reviewer', OLD, []))])

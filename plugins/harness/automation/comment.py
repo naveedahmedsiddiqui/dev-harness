@@ -4,6 +4,9 @@ Usage: comment.py STAGE REPORTS_DIR     run from the project folder, for its ros
 Env:   GITHUB_TOKEN, GITHUB_REPOSITORY, PR_NUM, HEAD_SHA, RUN_URL
        CHECK_RESULT            build only: result of the project's own checks
        HARNESS_COMMENT_MARKER  hidden marker name, e.g. myproject-agent-report
+       HARNESS_REVIEW_KEY      optional, when the PR gets more than one review (classify.py): a key
+                               such as "spec" or "build", put before each role in the marker, so each
+                               review keeps its own summary and report comments
 Reports are REPORTS_DIR/<stage>/<persona>.json, as stage.py writes them. The summary lists
 every reviewer on the roster, so it is posted even when no report was saved.
 """
@@ -17,6 +20,9 @@ API = 'https://api.github.com'
 MARKER = os.environ.get('HARNESS_COMMENT_MARKER', '')
 if not re.fullmatch(r'[a-z0-9]+(?:-[a-z0-9]+)*', MARKER):
     sys.exit('Set HARNESS_COMMENT_MARKER, e.g. myproject-agent-report.')
+KEY = os.environ.get('HARNESS_REVIEW_KEY', '')
+if KEY and not re.fullmatch(r'[a-z0-9]+(?:-[a-z0-9]+)*', KEY):
+    sys.exit('HARNESS_REVIEW_KEY must be lowercase letters, digits and hyphens.')
 
 def api(method, path, body=None):
     request = urllib.request.Request(API + path, method=method,
@@ -27,7 +33,7 @@ def api(method, path, body=None):
         return json.loads(response.read() or 'null')
 
 def marker(role):
-    return f'<!-- {MARKER}:{role} -->'
+    return f'<!-- {MARKER}:{KEY + "--" if KEY else ""}{role} -->'
 
 def render(role, text, head, run_url, data=''):
     # Model text quotes untrusted documents: stop it from @-mentioning (notifying) anyone.
@@ -43,9 +49,9 @@ def existing_comments(repo, pr):
     while True:
         batch = api('GET', f'/repos/{repo}/issues/{pr}/comments?per_page=100&page={page}')
         for c in batch:
-            m = re.match(r'<!-- ' + re.escape(MARKER) + r':([a-z-]+) -->', c.get('body') or '')
-            if m and c['user']['login'] == BOT:
-                found[m.group(1)] = c['id']
+            m = re.match(r'<!-- ' + re.escape(MARKER) + r':(?:([a-z0-9-]+)--)?([a-z-]+) -->', c.get('body') or '')
+            if m and c['user']['login'] == BOT and (m.group(1) or '') == KEY:
+                found[m.group(2)] = c['id']
         if len(batch) < 100:
             return found
         page += 1

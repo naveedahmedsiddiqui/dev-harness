@@ -263,17 +263,71 @@ class ClassifyTests(Base):
         self.commit({self.PLAN: '# plan, fixed\n'})
         self.assertEqual(self.classify_from(base), {'change': 'CT-001-status', 'kind': 'gate', 'doc': 'plan', 'path': self.PLAN})
 
-    def test_an_added_document_wins_over_corrections(self):
+    def reviews_from(self, base, branch='feature', title=''):
+        return classify.reviews(base, 'HEAD', branch, 'true', title)
+
+    def test_a_spec_correction_and_an_added_plan_get_both_reviews(self):
         self.git('init', '-q')
         base = self.commit({self.INTENT: '# intent\n', spec_doc.PATH: self.spec('# Spec', 'CT-001-status')})
         self.commit({spec_doc.PATH: self.spec('# Spec, fixed', 'CT-001-status'), self.PLAN: '# plan\n'})
-        self.assertEqual(self.classify_from(base), {'change': 'CT-001-status', 'kind': 'gate', 'doc': 'plan', 'path': self.PLAN})
+        self.assertEqual(self.reviews_from(base), [
+            {'change': 'CT-001-status', 'kind': 'gate', 'doc': 'spec', 'path': spec_doc.PATH},
+            {'change': 'CT-001-status', 'kind': 'gate', 'doc': 'plan', 'path': self.PLAN}])
 
-    def test_a_design_and_a_plan_in_one_pr_must_be_split(self):
+    def test_a_design_and_a_plan_in_one_pr_get_every_review_in_stage_order(self):
         self.git('init', '-q')
         base = self.commit({self.INTENT: '# i\n', 'intent/CT-002-more/intent.md': '# m\n'})
         self.commit({spec_doc.PATH: self.spec('# Spec', 'CT-002-more'), self.PLAN: '# p\n'})
-        self.assertEqual(self.classify_from(base), {'change': 'invalid', 'kind': 'invalid', 'reason': 'split'})
+        self.assertEqual(self.reviews_from(base), [
+            {'change': 'CT-002-more', 'kind': 'gate', 'doc': 'spec', 'path': spec_doc.PATH},
+            {'change': 'CT-001-status', 'kind': 'gate', 'doc': 'plan', 'path': self.PLAN}])
+
+    def test_an_intent_and_the_spec_in_one_pr_get_both_reviews(self):
+        self.git('init', '-q')
+        base = self.commit({'README.md': 'x'})
+        self.commit({self.INTENT: '# i\n', spec_doc.PATH: self.spec('# Spec', 'CT-001-status')})
+        self.assertEqual([(r['doc'], r['change']) for r in self.reviews_from(base)],
+                         [('intent', 'CT-001-status'), ('spec', 'CT-001-status')])
+
+    def test_code_under_the_build_paths_gets_the_build_review_whatever_the_branch(self):
+        self.git('init', '-q')
+        base = self.commit({self.INTENT: '# i\n', 'intent/CT-002-more/intent.md': '# m\n',
+                            spec_doc.PATH: self.spec('# Spec', 'CT-001-status', 'CT-002-more')})
+        self.commit({'app/main.ts': 'code\n'})
+        with mock.patch.dict(os.environ, {'HARNESS_BUILD_PATHS': 'app/'}):
+            # The change the title names, by number or in full; else the spec's latest change.
+            self.assertEqual(self.reviews_from(base, 'build/by-hand', 'CT-001 build, part 1 of 2'),
+                             [{'change': 'CT-001-status', 'kind': 'build'}])
+            self.assertEqual(self.reviews_from(base, 'build/by-hand', 'CT-002-more part 1 of 1'),
+                             [{'change': 'CT-002-more', 'kind': 'build'}])
+            self.assertEqual(self.reviews_from(base, 'build/by-hand', 'Fix a typo'), [{'change': 'CT-002-more', 'kind': 'build'}])
+        # Without build paths only a generated build branch marks code, as before.
+        self.assertEqual(self.reviews_from(base, 'build/by-hand'), [])
+        self.assertEqual(self.reviews_from(base, 'automation/CT-001-status/build-0123456789ab'), [{'change': 'CT-001-status', 'kind': 'build'}])
+
+    def test_a_spec_and_code_in_one_pr_get_the_spec_and_the_build_review(self):
+        self.git('init', '-q')
+        base = self.commit({self.INTENT: '# i\n'})
+        self.commit({spec_doc.PATH: self.spec('# Spec', 'CT-001-status'), 'app/main.ts': 'code\n'})
+        with mock.patch.dict(os.environ, {'HARNESS_BUILD_PATHS': 'app/'}):
+            self.assertEqual(self.reviews_from(base), [
+                {'change': 'CT-001-status', 'kind': 'gate', 'doc': 'spec', 'path': spec_doc.PATH},
+                {'change': 'CT-001-status', 'kind': 'build'}])
+
+    def test_code_with_no_change_to_review_against_is_refused(self):
+        self.git('init', '-q')
+        base = self.commit({'README.md': 'x'})
+        self.commit({'app/main.ts': 'code\n'})
+        with mock.patch.dict(os.environ, {'HARNESS_BUILD_PATHS': 'app/'}):
+            self.assertEqual(self.reviews_from(base), [{'change': 'invalid', 'kind': 'invalid', 'reason': 'no-change'}])
+
+    def test_a_bad_build_path_fails_loudly(self):
+        self.git('init', '-q')
+        base = self.commit({'README.md': 'x'})
+        self.commit({'app/main.ts': 'code\n'})
+        for bad in ('app', 'intent/', '.github/', '../app/'):
+            with mock.patch.dict(os.environ, {'HARNESS_BUILD_PATHS': bad}), self.assertRaises(SystemExit):
+                self.reviews_from(base)
 
     def test_the_reference_plan_only_grows(self):
         self.git('init', '-q')
