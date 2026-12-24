@@ -40,6 +40,14 @@ on:
         description: "Optional: the project's reference plan, such as the owner's original build plan (a .md path). Intents are reviewed against it, and each spec PR appends a dated amendment to it; it is never rewritten."
         type: string
         default: ''
+      owner-label:
+        description: 'Optional: a label that holds a PR for the owner, e.g. "needs owner". Turns on the "Owner hold" check, which adds the label when a review leaves the owner a question or a ledger decision is open, and fails while the label is on. Call owner-hold.yml too. Empty: off.'
+        type: string
+        default: ''
+      protected-paths:
+        description: 'With owner-label: the same value as in owner-hold.yml'
+        type: string
+        default: ''
       harness-repository:
         type: string
         default: naveedahmedsiddiqui/dev-harness
@@ -265,6 +273,8 @@ jobs:
     outputs:
       # Lets comment fetch this attempt's reports, not those of an earlier attempt.
       reports: agent-reports-${{ github.run_attempt }}
+      # When the reports were finished: the owner's later removal of the label answers them (Owner hold).
+      reported-at: ${{ steps.finished.outputs.at }}
     defaults:
       run: {working-directory: project}
     steps:
@@ -397,6 +407,49 @@ jobs:
           path: ${{ runner.temp }}/agent-reports
           if-no-files-found: ignore
           overwrite: true
+      - id: finished
+        if: always()
+        working-directory: .
+        run: echo "at=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_OUTPUT"
+
+  # Required check "Owner hold", for a project whose PRs merge by themselves (input owner-label). Runs
+  # after the reviews; the PR cannot merge before it, because it is required. Adds the label when a
+  # reviewer has a question for the owner or a ledger decision is open, and fails while the label is on.
+  # always(), also when the run is cancelled: GitHub counts a skipped job as passed.
+  # Runs no model and no PR code. owner-hold.yml runs this job again when the label is added or taken off.
+  hold:
+    name: Owner hold
+    needs: [identify, decisions, assess]
+    if: always() && inputs.owner-label != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {contents: read, pull-requests: write}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ inputs.harness-repository }}
+          ref: ${{ inputs.harness-ref }}
+          path: harness
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with: {python-version: '${{ inputs.python-version }}'}
+      - uses: actions/download-artifact@v4
+        if: needs.assess.outputs.reports != ''
+        # Missing reports fail the check below.
+        continue-on-error: true
+        with: {name: '${{ needs.assess.outputs.reports }}', path: agent-reports}
+      - name: Hold the PR when there is something for the owner
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          PR_NUM: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          REVIEWED: ${{ needs.identify.result != 'success' || needs.identify.outputs.change != '' }}
+          REPORTED_AT: ${{ needs.assess.outputs.reported-at }}
+          DECISIONS_RESULT: ${{ needs.decisions.result }}
+          HARNESS_OWNER_LABEL: ${{ inputs.owner-label }}
+          HARNESS_PROTECTED_PATHS: ${{ inputs.protected-paths }}
+          HARNESS_IGNORED_AUTHORS: ${{ inputs.ignored-authors }}
+        run: python3 harness/plugins/harness/automation/owner_hold.py check "$PR_NUM" agent-reports
 
   # Posts each review's summary table and agent reports as PR comments, editing the earlier ones.
   # Only this job can write to the PR. It runs no model and no PR code: the script
