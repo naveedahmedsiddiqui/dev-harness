@@ -352,6 +352,8 @@ jobs:
           # When the deterministic checks fail, stage.py runs no reviewer.
           LINT_RESULT: ${{ needs.lint.result }}
           HARNESS_CHECK_COMMAND: ${{ inputs.check-command }}
+          # Only "part X of N" is read from it, so an earlier part is not failed for later parts' work.
+          PR_TITLE: ${{ github.event.pull_request.title }}
           # Finds the product intent, whose category picks the ethics checks.
           HARNESS_CHANGE_PREFIX: ${{ inputs.change-prefix }}
           HARNESS_REFERENCE_PLAN: ${{ inputs.reference-plan }}
