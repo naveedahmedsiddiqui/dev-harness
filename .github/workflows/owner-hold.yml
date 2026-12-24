@@ -1,0 +1,105 @@
+name: Merge by itself, or hold for the owner
+# Reusable: a project calls this from its own pull_request_target workflow (types opened, reopened,
+# synchronize, ready_for_review, labeled, unlabeled), and sets owner-label in intent-review.yml too.
+# - A new or updated PR gets GitHub's auto-merge, so it merges once every required check passes. The
+#   GitHub App turns it on, because a merge made with the workflow's own token starts no push workflow,
+#   such as a staging release. A PR that changes a protected path gets the label instead.
+# - When the label is added or taken off, the review's "Owner hold" check runs again.
+# Runs no model and no PR code. The caller job must grant contents: read, actions: write and
+# pull-requests: read.
+on:
+  workflow_call:
+    inputs:
+      owner-label:
+        description: 'The label that holds a PR for the owner; the same as for intent-review.yml'
+        type: string
+        required: true
+      protected-paths:
+        description: 'Space-separated files, or folders ending in /, that only the owner merges, e.g. the workflows'
+        type: string
+        default: ''
+      review-workflow:
+        description: "File name of the project's review workflow, e.g. intent-review.yml"
+        type: string
+        required: true
+      app-id:
+        description: 'GitHub App that turns auto-merge on, the one intent-flow.yml publishes with'
+        type: string
+        required: true
+      publisher-environment:
+        description: 'Environment holding SDLC_APP_PRIVATE_KEY'
+        type: string
+        default: sdlc-publisher
+      python-version:
+        type: string
+        default: '3.12'
+      harness-repository:
+        type: string
+        default: naveedahmedsiddiqui/dev-harness
+      harness-ref:
+        type: string
+        default: main
+    secrets:
+      SDLC_APP_PRIVATE_KEY:
+        required: false
+permissions: {contents: read}
+jobs:
+  automerge:
+    name: Turn on auto-merge
+    if: github.event.action != 'labeled' && github.event.action != 'unlabeled' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: ${{ inputs.publisher-environment }}
+    concurrency:
+      group: owner-hold-automerge-${{ github.event.pull_request.number }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ inputs.harness-repository }}
+          ref: ${{ inputs.harness-ref }}
+          path: harness
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with: {python-version: '${{ inputs.python-version }}'}
+      - uses: actions/create-github-app-token@v2
+        id: app
+        with:
+          app-id: ${{ inputs.app-id }}
+          private-key: ${{ secrets.SDLC_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+      - name: Turn on auto-merge, or hold a PR that changes a protected path
+        env:
+          GITHUB_TOKEN: ${{ steps.app.outputs.token }}
+          PR_NUM: ${{ github.event.pull_request.number }}
+          HARNESS_OWNER_LABEL: ${{ inputs.owner-label }}
+          HARNESS_PROTECTED_PATHS: ${{ inputs.protected-paths }}
+        run: python3 harness/plugins/harness/automation/owner_hold.py automerge "$PR_NUM"
+
+  recheck:
+    name: Check the label again
+    # GitHub compares text without regard to case here, as it does label names.
+    if: (github.event.action == 'labeled' || github.event.action == 'unlabeled') && github.event.label.name == inputs.owner-label
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions: {actions: write, pull-requests: read}
+    concurrency:
+      group: owner-hold-recheck-${{ github.event.pull_request.number }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ inputs.harness-repository }}
+          ref: ${{ inputs.harness-ref }}
+          path: harness
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with: {python-version: '${{ inputs.python-version }}'}
+      - name: Run the Owner hold check again
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          PR_NUM: ${{ github.event.pull_request.number }}
+          WORKFLOW: ${{ inputs.review-workflow }}
+          HARNESS_OWNER_LABEL: ${{ inputs.owner-label }}
+        run: python3 harness/plugins/harness/automation/owner_hold.py recheck "$PR_NUM" "$WORKFLOW"
