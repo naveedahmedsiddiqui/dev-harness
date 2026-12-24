@@ -1,4 +1,4 @@
-name: Verify and review an implementation or stage document
+name: Verify and review an implementation and stage documents
 # Reusable: a project calls this from its own pull_request workflow, for PRs to main.
 # The project is checked out in project/ and this harness in harness/, so the
 # scripts, agents and skills come from the harness and never from the PR.
@@ -32,6 +32,10 @@ on:
         description: "Postgres image tag the Lint job applies a plan's SQL migration draft to"
         type: string
         default: '16'
+      build-paths:
+        description: "Optional: space-separated folders, each ending in /, whose changes are code (for example app/). A PR that changes a file there gets the build review, whatever its branch, for the change its title names (HP-003) or else the spec's latest change. Empty: only generated build branches get it. Keep it in step with intent-flow's build-paths."
+        type: string
+        default: ''
       reference-plan:
         description: "Optional: the project's reference plan, such as the owner's original build plan (a .md path). Intents are reviewed against it, and each spec PR appends a dated amendment to it; it is never rewritten."
         type: string
@@ -56,10 +60,10 @@ jobs:
   identify:
     runs-on: ubuntu-latest
     outputs:
+      # Every review the PR needs, picked by what it changes (classify.py): a JSON list.
+      reviews: ${{ steps.id.outputs.reviews }}
       change: ${{ steps.id.outputs.change }}
       kind: ${{ steps.id.outputs.kind }}
-      doc: ${{ steps.id.outputs.doc }}
-      path: ${{ steps.id.outputs.path }}
       reason: ${{ steps.id.outputs.reason }}
     defaults:
       run: {working-directory: project}
@@ -80,6 +84,7 @@ jobs:
         name: Classify the PR with the trusted harness script
         env:
           BRANCH: ${{ github.head_ref }}
+          TITLE: ${{ github.event.pull_request.title }}
           HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
@@ -87,6 +92,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           HARNESS_CHANGE_PREFIX: ${{ inputs.change-prefix }}
           HARNESS_REFERENCE_PLAN: ${{ inputs.reference-plan }}
+          HARNESS_BUILD_PATHS: ${{ inputs.build-paths }}
         run: |
           same_repo=false
           if [[ "$HEAD_REPO" == "$GITHUB_REPOSITORY" ]]; then
@@ -95,11 +101,11 @@ jobs:
             git fetch --no-tags origin "refs/pull/$PR_NUM/head"
             [[ "$(git rev-parse FETCH_HEAD)" == "$HEAD_SHA" ]]
           fi
-          python3 ../harness/plugins/harness/automation/classify.py "$BASE_SHA" "$HEAD_SHA" "$BRANCH" "$same_repo"
+          python3 ../harness/plugins/harness/automation/classify.py "$BASE_SHA" "$HEAD_SHA" "$BRANCH" "$same_repo" "$TITLE"
 
   checks:
     needs: identify
-    if: needs.identify.outputs.kind == 'build'
+    if: contains(needs.identify.outputs.reviews, '"kind":"build"')
     runs-on: ubuntu-latest
     timeout-minutes: 12
     steps:
@@ -119,10 +125,11 @@ jobs:
           if-no-files-found: error
           overwrite: true
 
-  # Required check "Owner decisions". Fails while a decision the change depends on is open in the
-  # decisions ledger, or deferred to a stage this PR has reached: the PR's intent/<change>/decisions.json,
-  # and the product ledger's decisions that name the change. Deferred decisions not yet due are listed
-  # in the job summary as a reminder. Runs no model and no PR code; the ledger is read as data.
+  # Required check "Owner decisions". Fails while a decision a reviewed change depends on is open in
+  # the decisions ledger, or deferred to a stage this PR has reached: the PR's intent/<change>/decisions.json,
+  # and the product ledger's decisions that name the change. It checks each review the PR gets.
+  # Deferred decisions not yet due are listed in the job summary as a reminder. Runs no model and
+  # no PR code; the ledger is read as data.
   decisions:
     name: Owner decisions
     needs: identify
@@ -150,30 +157,35 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           PR_NUM: ${{ github.event.pull_request.number }}
           GH_TOKEN: ${{ github.token }}
-          CHANGE: ${{ needs.identify.outputs.change }}
-          KIND: ${{ needs.identify.outputs.kind }}
-          DOC: ${{ needs.identify.outputs.doc }}
+          REVIEWS: ${{ needs.identify.outputs.reviews }}
           HARNESS_CHANGE_PREFIX: ${{ inputs.change-prefix }}
         run: |
           gh auth setup-git
           git fetch --no-tags --depth=1 origin "refs/pull/$PR_NUM/head"
           [[ "$(git rev-parse FETCH_HEAD)" == "$HEAD_SHA" ]]
-          # The stage this PR is at, for deferred decisions: the build, or the stage document it adds.
-          at=build
-          [[ "$KIND" == build ]] || at="${DOC/product/intent}"
-          ledger="$RUNNER_TEMP/decisions.json"
-          if git cat-file -e "$HEAD_SHA:intent/$CHANGE/decisions.json" 2>/dev/null; then
-            git show "$HEAD_SHA:intent/$CHANGE/decisions.json" > "$ledger"
-          fi
-          python3 ../harness/plugins/harness/automation/decisions.py check "$CHANGE" "$ledger" --at "$at"
+          status=0
+          while IFS=$'\t' read -r i change kind doc path stage key; do
+            # The stage this review is at, for deferred decisions: the build, or the stage document.
+            at=build
+            [[ "$kind" == build ]] || at="${doc/product/intent}"
+            ledger="$RUNNER_TEMP/decisions-$i.json"
+            rm -f "$ledger"
+            if git cat-file -e "$HEAD_SHA:intent/$change/decisions.json" 2>/dev/null; then
+              git show "$HEAD_SHA:intent/$change/decisions.json" > "$ledger"
+            fi
+            echo "::group::$change ($stage)"
+            python3 ../harness/plugins/harness/automation/decisions.py check "$change" "$ledger" --at "$at" || status=1
+            echo "::endgroup::"
+          done < <(python3 ../harness/plugins/harness/automation/classify.py rows)
+          exit $status
 
-  # Deterministic checks on a spec or plan, before any reviewer: spec_lint.py with the project's
-  # .claude/harness/lint.json from the base branch, and for a plan its ```sql migration draft,
-  # linted and applied to a throwaway Postgres. Runs no model and has no secrets: the SQL is PR text.
+  # Deterministic checks on each spec or plan the PR reviews, before any reviewer: spec_lint.py with
+  # the project's .claude/harness/lint.json from the base branch, and the document's ```sql migration
+  # draft, linted and applied to a throwaway Postgres. Runs no model and has no secrets: the SQL is PR text.
   lint:
     name: Lint
     needs: identify
-    if: needs.identify.outputs.kind == 'gate' && (needs.identify.outputs.doc == 'spec' || needs.identify.outputs.doc == 'plan')
+    if: contains(needs.identify.outputs.reviews, '"doc":"spec"') || contains(needs.identify.outputs.reviews, '"doc":"plan"')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     services:
@@ -200,14 +212,12 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-python@v5
         with: {python-version: '${{ inputs.python-version }}'}
-      - name: Lint the document and its migration draft
+      - name: Lint each document and its migration draft
         env:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           PR_NUM: ${{ github.event.pull_request.number }}
           GH_TOKEN: ${{ github.token }}
-          CHANGE: ${{ needs.identify.outputs.change }}
-          DOC: ${{ needs.identify.outputs.doc }}
-          DOC_PATH: ${{ needs.identify.outputs.path }}
+          REVIEWS: ${{ needs.identify.outputs.reviews }}
           HARNESS_CHANGE_PREFIX: ${{ inputs.change-prefix }}
           DATABASE_URL: postgresql://postgres:lint@localhost:5432/lint
         run: |
@@ -215,33 +225,41 @@ jobs:
           git fetch --no-tags origin "refs/pull/$PR_NUM/head"
           [[ "$(git rev-parse FETCH_HEAD)" == "$HEAD_SHA" ]]
           unset GH_TOKEN
-          lint="$RUNNER_TEMP/lint"; mkdir -p "$lint"
-          git show "$HEAD_SHA:$DOC_PATH" > "$lint/document.md"
-          if git cat-file -e "$HEAD_SHA:intent/$CHANGE/decisions.json" 2>/dev/null; then
-            git show "$HEAD_SHA:intent/$CHANGE/decisions.json" > "$lint/decisions.json"
-          fi
+          rows="$(python3 ../harness/plugins/harness/automation/classify.py rows)"
           status=0
-          python3 ../harness/plugins/harness/automation/spec_lint.py "$DOC" "$CHANGE" "$lint/document.md" "$lint/decisions.json" || status=1
-          if [[ "$DOC" == plan || "$DOC" == spec ]]; then
+          while IFS=$'\t' read -r i change kind doc path stage key; do
+            [[ "$doc" == spec || "$doc" == plan ]] || continue
+            echo "::group::$change ($doc)"
+            lint="$RUNNER_TEMP/lint-$i"; mkdir -p "$lint"
+            git show "$HEAD_SHA:$path" > "$lint/document.md"
+            if git cat-file -e "$HEAD_SHA:intent/$change/decisions.json" 2>/dev/null; then
+              git show "$HEAD_SHA:intent/$change/decisions.json" > "$lint/decisions.json"
+            fi
+            python3 ../harness/plugins/harness/automation/spec_lint.py "$doc" "$change" "$lint/document.md" "$lint/decisions.json" || status=1
             python3 ../harness/plugins/harness/automation/sql_check.py extract "$lint/document.md" "$lint/plan.sql"
             if [[ -s "$lint/plan.sql" ]]; then
+              # Each document's draft starts from an empty database.
+              psql "$DATABASE_URL" -q -c 'DROP SCHEMA public CASCADE; CREATE SCHEMA public;' || status=1
               python3 ../harness/plugins/harness/automation/sql_check.py lint "$lint/plan.sql" || status=1
               python3 ../harness/plugins/harness/automation/sql_check.py apply "$lint/plan.sql" || status=1
             fi
-          fi
+            echo "::endgroup::"
+          done <<< "$rows"
           exit $status
 
-  # Required check. Build PRs: verifier, reviewer, ethics-reviewer, principal-reviewer,
-  # data-model-reviewer. PRs adding one intent: ethics-reviewer and principal-reviewer;
-  # one spec or plan: those two and data-model-reviewer.
+  # Required check. Each review the PR needs runs its stage's roster, one after the other:
+  # build: verifier, reviewer, ethics-reviewer, principal-reviewer, data-model-reviewer;
+  # an intent: ethics-reviewer and principal-reviewer; a spec or plan: those two and data-model-reviewer.
+  # A PR that changes several stages (an intent and the spec, or the spec and code) gets every review.
   # config/roster.json lists them. A project can override it in .claude/harness/roster.json,
   # which is read from the base branch, so a PR cannot drop its own reviewers.
-  # Fails closed when the PR cannot be classified or a reviewer on the roster has no report.
+  # Fails closed when the PR cannot be classified or a reviewer on a roster has no report.
   assess:
     needs: [identify, checks, lint]
     if: always() && !cancelled() && (needs.identify.result != 'success' || needs.identify.outputs.change != '')
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    # Room for a build review and two document reviews.
+    timeout-minutes: 90
     # pull-requests: read lets the evidence step read the PR's "Ruling:" comments.
     permissions: {contents: read, pull-requests: read}
     outputs:
@@ -261,8 +279,10 @@ jobs:
             echo "::error::The PR rewrites the reference plan. It is kept as the owner first wrote it; changes are appended at its end as dated amendments, which the design step writes."
           elif [[ "$REASON" == one-spec ]]; then
             echo "::error::The PR adds or changes a per-change intent/<change>/spec.md. The whole product has one spec, spec/spec.md, which each change's design step updates."
+          elif [[ "$REASON" == no-change ]]; then
+            echo "::error::The PR changes code or the spec, but no change was found to review it against. Name the change in the PR title (for example HP-003), or list it in the spec's Intents applied."
           else
-            echo "::error::The PR could not be classified, or it adds stage documents for more than one stage or change, or changes more than one existing spec or plan. Put each product intent, intent, spec or plan in its own PR."
+            echo "::error::The PR could not be classified. See the identify job."
           fi
           exit 1
       - uses: actions/checkout@v4
@@ -278,42 +298,45 @@ jobs:
           path: harness
           persist-credentials: false
       - id: evidence
-        name: Save candidate evidence and restore the trusted working directory
+        name: Save candidate evidence for each review and restore the trusted working directory
         env:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           PR_NUM: ${{ github.event.pull_request.number }}
           GH_TOKEN: ${{ github.token }}
-          KIND: ${{ needs.identify.outputs.kind }}
-          CHANGE: ${{ needs.identify.outputs.change }}
-          DOC: ${{ needs.identify.outputs.doc }}
-          DOC_PATH: ${{ needs.identify.outputs.path }}
+          REVIEWS: ${{ needs.identify.outputs.reviews }}
           GITHUB_TOKEN: ${{ github.token }}
+          HARNESS_CHANGE_PREFIX: ${{ inputs.change-prefix }}
           HARNESS_IGNORED_AUTHORS: ${{ inputs.ignored-authors }}
           HARNESS_COMMENT_MARKER: ${{ inputs.comment-marker }}
         run: |
           gh auth setup-git
           git fetch --no-tags origin "refs/pull/$PR_NUM/head"
           [[ "$(git rev-parse FETCH_HEAD)" == "$HEAD_SHA" ]]
+          python3 ../harness/plugins/harness/automation/classify.py rows > "$RUNNER_TEMP/reviews.tsv"
           mkdir -p .stage-evidence
           git diff --no-ext-diff --no-textconv "HEAD...$HEAD_SHA" > .stage-evidence/change.diff
-          if [[ "$KIND" == gate ]]; then
-            git show "$HEAD_SHA:$DOC_PATH" > .stage-evidence/document.md
-          fi
-          # The self-check's findings file, when the proposal carries one; the reviewers verify it first.
-          review="${DOC:-build}"
-          if git cat-file -e "$HEAD_SHA:intent/$CHANGE/review/$review-findings.json" 2>/dev/null; then
-            git show "$HEAD_SHA:intent/$CHANGE/review/$review-findings.json" > .stage-evidence/findings.json
-          else
-            # Otherwise the previous review round's findings, read back from its own PR comments.
-            python3 ../harness/plugins/harness/automation/previous.py collect "$PR_NUM" "$HEAD_SHA" .stage-evidence/previous.json
-          fi
-          # The PR's copy of the change's decisions ledger, when it has one; stage.py reads it as data.
-          if git cat-file -e "$HEAD_SHA:intent/$CHANGE/decisions.json" 2>/dev/null; then
-            git show "$HEAD_SHA:intent/$CHANGE/decisions.json" > .stage-evidence/decisions.json
-          fi
           python3 ../harness/plugins/harness/automation/rulings.py collect "$PR_NUM" .stage-evidence/rulings.json
+          while IFS=$'\t' read -r i change kind doc path stage key; do
+            [[ "$key" == - ]] && key=''
+            dir=".stage-evidence/$i"; mkdir -p "$dir"
+            cp .stage-evidence/change.diff .stage-evidence/rulings.json "$dir/"
+            if [[ "$kind" == gate ]]; then
+              git show "$HEAD_SHA:$path" > "$dir/document.md"
+            fi
+            # The self-check's findings file, when the proposal carries one; the reviewers verify it first.
+            if git cat-file -e "$HEAD_SHA:intent/$change/review/$stage-findings.json" 2>/dev/null; then
+              git show "$HEAD_SHA:intent/$change/review/$stage-findings.json" > "$dir/findings.json"
+            else
+              # Otherwise this review's previous round, read back from its own PR comments.
+              python3 ../harness/plugins/harness/automation/previous.py collect "$PR_NUM" "$HEAD_SHA" "$dir/previous.json" $key
+            fi
+            # The PR's copy of the change's decisions ledger, when it has one; stage.py reads it as data.
+            if git cat-file -e "$HEAD_SHA:intent/$change/decisions.json" 2>/dev/null; then
+              git show "$HEAD_SHA:intent/$change/decisions.json" > "$dir/decisions.json"
+            fi
+          done < "$RUNNER_TEMP/reviews.tsv"
       - uses: actions/download-artifact@v4
-        if: needs.identify.outputs.kind == 'build'
+        if: contains(needs.identify.outputs.reviews, '"kind":"build"')
         with: {name: harness-checks, path: project/.stage-evidence}
       - uses: actions/setup-node@v4
         with: {node-version: '22'}
@@ -321,18 +344,13 @@ jobs:
         run: |
           [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
           npm install --global "@anthropic-ai/claude-code@$VERSION"
-      - name: Independent agent review
+      - name: Independent agent review, once per review the PR needs
         env:
           # Do not set ANTHROPIC_API_KEY here as well: Claude Code would use it instead.
           CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
-          KIND: ${{ needs.identify.outputs.kind }}
-          CHANGE: ${{ needs.identify.outputs.change }}
-          DOC: ${{ needs.identify.outputs.doc }}
           CHECK_RESULT: ${{ needs.checks.result }}
           # When the deterministic checks fail, stage.py runs no reviewer.
           LINT_RESULT: ${{ needs.lint.result }}
-          EVIDENCE: .stage-evidence
-          REPORTS: ${{ runner.temp }}/agent-reports
           HARNESS_CHECK_COMMAND: ${{ inputs.check-command }}
           # Finds the product intent, whose category picks the ethics checks.
           HARNESS_CHANGE_PREFIX: ${{ inputs.change-prefix }}
@@ -342,19 +360,34 @@ jobs:
             echo "::error::CLAUDE_CODE_OAUTH_TOKEN is empty. Save it as a repository secret, and pass it in the project's intent-review.yml."
             exit 1
           fi
-          if [[ "$KIND" == gate ]]; then
-            python3 ../harness/plugins/harness/automation/stage.py gate "$CHANGE"
-          else
-            echo "GitHub checks job result = $CHECK_RESULT" >> .stage-evidence/checks.txt
-            python3 ../harness/plugins/harness/automation/stage.py review "$CHANGE"
-          fi
-      - name: Summarize the reviews against the roster
+          status=0
+          while IFS=$'\t' read -r i change kind doc path stage key; do
+            echo "::group::$stage review of $change"
+            export EVIDENCE=".stage-evidence/$i" REPORTS="$RUNNER_TEMP/agent-reports/$i" CHANGE="$change" DOC="${doc/-/}" KIND="$kind"
+            if [[ "$kind" == gate ]]; then
+              python3 ../harness/plugins/harness/automation/stage.py gate "$CHANGE" || status=1
+            else
+              cp .stage-evidence/checks.txt "$EVIDENCE/checks.txt" 2>/dev/null || true
+              echo "GitHub checks job result = $CHECK_RESULT" >> "$EVIDENCE/checks.txt"
+              python3 ../harness/plugins/harness/automation/stage.py review "$CHANGE" || status=1
+            fi
+            echo "::endgroup::"
+          done < "$RUNNER_TEMP/reviews.tsv"
+          exit $status
+      - name: Summarize each review against its roster
         if: always() && steps.evidence.outcome == 'success'
         env:
-          STAGE: ${{ needs.identify.outputs.doc || 'build' }}
-          CHECK_RESULT: ${{ needs.identify.outputs.kind == 'build' && needs.checks.result || '' }}
-          REPORTS: ${{ runner.temp }}/agent-reports
-        run: python3 ../harness/plugins/harness/automation/summarize_reviews.py "$STAGE"
+          BUILD_CHECK_RESULT: ${{ needs.checks.result }}
+        run: |
+          status=0
+          while IFS=$'\t' read -r i change kind doc path stage key; do
+            CHECK_RESULT=''
+            [[ "$kind" == build ]] && CHECK_RESULT="$BUILD_CHECK_RESULT"
+            CHECK_RESULT="$CHECK_RESULT" REPORTS="$RUNNER_TEMP/agent-reports/$i" \
+              python3 ../harness/plugins/harness/automation/summarize_reviews.py "$stage" || status=1
+          done < "$RUNNER_TEMP/reviews.tsv"
+          cp "$RUNNER_TEMP/reviews.tsv" "$RUNNER_TEMP/agent-reports/reviews.tsv" 2>/dev/null || true
+          exit $status
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -363,7 +396,7 @@ jobs:
           if-no-files-found: ignore
           overwrite: true
 
-  # Posts the summary table and each agent report as PR comments, editing the earlier ones.
+  # Posts each review's summary table and agent reports as PR comments, editing the earlier ones.
   # Only this job can write to the PR. It runs no model and no PR code: the script
   # comes from the harness and the reports are data. The caller must grant
   # pull-requests: write.
@@ -391,14 +424,25 @@ jobs:
       - name: Note a run that produced no reports
         if: steps.reports.outcome != 'success'
         run: echo "::warning::No agent reports were uploaded, so the summary shows every reviewer as missing. See the assess job."
-      - name: Post the summary and each agent report as PR comments
+      - name: Post each review's summary and agent reports as PR comments
         working-directory: project
         env:
-          STAGE: ${{ needs.identify.outputs.doc || 'build' }}
-          CHECK_RESULT: ${{ needs.identify.outputs.kind == 'build' && needs.checks.result || '' }}
+          REVIEWS: ${{ needs.identify.outputs.reviews }}
+          BUILD_CHECK_RESULT: ${{ needs.checks.result }}
           GITHUB_TOKEN: ${{ github.token }}
           PR_NUM: ${{ github.event.pull_request.number }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          HARNESS_CHANGE_PREFIX: ${{ inputs.change-prefix }}
           HARNESS_COMMENT_MARKER: ${{ inputs.comment-marker }}
-        run: python3 ../harness/plugins/harness/automation/comment.py "$STAGE" ../agent-reports
+        run: |
+          status=0
+          while IFS=$'\t' read -r i change kind doc path stage key; do
+            [[ "$key" == - ]] && key=''
+            CHECK_RESULT=''
+            [[ "$kind" == build ]] && CHECK_RESULT="$BUILD_CHECK_RESULT"
+            mkdir -p "../agent-reports/$i"
+            CHECK_RESULT="$CHECK_RESULT" HARNESS_REVIEW_KEY="$key" \
+              python3 ../harness/plugins/harness/automation/comment.py "$stage" "../agent-reports/$i" || status=1
+          done < <(python3 ../harness/plugins/harness/automation/classify.py rows)
+          exit $status
