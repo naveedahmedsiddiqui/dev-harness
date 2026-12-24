@@ -8,11 +8,13 @@ Use a protected main branch. A human approves a PR, then GitHub merges the first
 
 ## Intents are an append-only history
 
-One intent goes through three PRs, each reviewed, each merged by the owner:
+One intent goes through three stages, each reviewed, each merged by the owner:
 
 1. **Intent PR.** A person adds `intent/<change>/intent.md` (`/harness:capture-intent`). The ethics and principal reviewers check it against the product intent, the earlier intents, the product spec and the reference plan. Each departure the intent does not name under "Replaces", and no ruling settles, is a question for the owner (PR-5) and blocks until it is named or ruled.
 2. **Spec PR.** When the intent merges, the researcher and the designer update `spec/spec.md` in place to carry it, and append a dated amendment to the reference plan, in one PR. The spec is fully detailed, because the code is built straight from it: every table, column, constraint and index, the schema as SQL, each endpoint, screen, error, setting, metric and alert, and the acceptance cases. Lint checks it and applies its SQL to a throwaway Postgres, and the spec roster reviews it; a missing detail, such as an index for a new foreign key, blocks here.
 3. **Code PR.** When the spec merges with the change under "Intents applied", the implementer changes the code, the database migration and the tests. The PR description carries a **change summary** the implementer writes for the reviewers (what changed and which requirements each part meets); it is not a file in the project. The project's checks and the build roster review it. Its merge completes the intent.
+
+   **An implementation may take several code PRs.** When the build is too large for one reviewable PR, it is split into as many code PRs as it needs, each built from the same spec and reviewed the same way. Every code PR's title says which part it is and how many there are in total, for example `HP-003 build, part 2 of 4: data layer and lists`, so the owner can see at a glance how many PRs each stage holds and how many are left. The first PR's description lists every part and what each covers; when the count changes, the next PR's title uses the new total and its description says why. A build in a single PR is titled `part 1 of 1`. The intent is complete when its last part merges.
 
 There is no plan stage. A `plan.md` merged before plans were dropped still starts its change's build.
 
