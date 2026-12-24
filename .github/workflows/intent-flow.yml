@@ -52,6 +52,10 @@ on:
         description: 'Self-check rounds before a proposal is published: 0 to 3, 0 turns it off. Round 1 is a full review; later rounds only verify the fixes.'
         type: string
         default: '2'
+      build-stage:
+        description: "Whether a merged spec starts the implementer's build PR. false turns the build stage off and keeps it, for a project whose code PRs are written by hand for now; intents still start their design. A retry of a build is refused while it is off."
+        type: boolean
+        default: true
       reference-plan:
         description: "Optional: the project's reference plan, such as the owner's original build plan (a .md path). Intents are reviewed against it, and each spec PR appends a dated amendment to it; it is never rewritten."
         type: string
@@ -95,6 +99,7 @@ jobs:
           AFTER: ${{ github.sha }}
           RETRY_CHANGE: ${{ inputs.retry-change }}
           HARNESS_CHANGE_PREFIX: ${{ inputs.change-prefix }}
+          HARNESS_BUILD_STAGE: ${{ inputs.build-stage }}
         run: |
           if [[ "$EVENT" == workflow_dispatch ]]; then
             python3 ../harness/plugins/harness/automation/route.py --retry "$RETRY_CHANGE"
