@@ -233,4 +233,7 @@ jobs:
           if git show ":intent/$CHANGE/review/$review-findings.json" > "$RUNNER_TEMP/findings.json" 2>/dev/null; then
             { echo; python3 ../harness/plugins/harness/automation/findings.py body "$RUNNER_TEMP/findings.json"; } >> "$body"
           fi
-          gh pr create --base main --head "$branch" --title "$CHANGE — $STAGE" --body-file "$body"
+          # A build is one code PR here; docs/intent-automation.md asks every code PR title for its part and total.
+          title="$CHANGE — $STAGE"
+          [[ "$STAGE" == build ]] && title="$title, part 1 of 1"
+          gh pr create --base main --head "$branch" --title "$title" --body-file "$body"
