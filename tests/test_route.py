@@ -32,12 +32,13 @@ class RouteTests(unittest.TestCase):
         self.git('commit', '-q', '-m', 'change')
         return self.git('rev-parse', 'HEAD')
 
-    def route(self, *args, build_stage=None):
+    def route(self, *args, build_stage=None, design_stage=None):
         out = Path('out.txt')
         env = {**os.environ, 'HARNESS_CHANGE_PREFIX': 'CT', 'GITHUB_OUTPUT': str(out.resolve()), 'PYTHONPATH': str(AUTOMATION)}
-        env.pop('HARNESS_BUILD_STAGE', None)
-        if build_stage is not None:
-            env['HARNESS_BUILD_STAGE'] = build_stage
+        for name, value in (('HARNESS_BUILD_STAGE', build_stage), ('HARNESS_DESIGN_STAGE', design_stage)):
+            env.pop(name, None)
+            if value is not None:
+                env[name] = value
         result = subprocess.run([sys.executable, str(AUTOMATION/'route.py'), *args], env=env, text=True,
                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         rows = json.loads(out.read_text().split('rows=', 1)[1]) if out.exists() else None
@@ -71,6 +72,25 @@ class RouteTests(unittest.TestCase):
         self.assertNotEqual(code, 0)
         self.assertIn('build stage is turned off', err)
         self.assertEqual(self.route('--retry', 'CT-001-status')[1], [{'change': 'CT-001-status', 'stage': 'build'}])
+
+    def test_with_the_design_stage_off_a_merged_intent_starts_nothing_and_a_build_still_starts(self):
+        before = self.commit({'intent/CT-001-status/intent.md': '# i\n', spec_doc.PATH: spec('# Spec')})
+        after = self.commit({spec_doc.PATH: spec('# Spec', 'CT-001-status'), 'intent/CT-002-more/intent.md': '# m\n'})
+        code, rows, err = self.route(before, after, design_stage='false')
+        self.assertEqual((code, rows), (0, [{'change': 'CT-001-status', 'stage': 'build'}]))
+        self.assertIn('design stage is turned off', err)
+        self.assertEqual(self.route(before, after, design_stage='false', build_stage='false')[:2], (0, []))
+
+    def test_with_the_design_stage_off_a_design_retry_is_refused(self):
+        self.commit({'intent/CT-001-status/intent.md': '# i\n'})
+        code, rows, err = self.route('--retry', 'CT-001-status', design_stage='false')
+        self.assertNotEqual(code, 0)
+        self.assertIsNone(rows)
+        self.assertIn('design stage is turned off', err)
+
+    def test_a_design_stage_value_other_than_true_or_false_fails(self):
+        self.commit({'intent/CT-001-status/intent.md': '# i\n'})
+        self.assertNotEqual(self.route('--retry', 'CT-001-status', design_stage='no')[0], 0)
 
     def test_a_build_stage_value_other_than_true_or_false_fails(self):
         self.commit({'README.md': 'x'})

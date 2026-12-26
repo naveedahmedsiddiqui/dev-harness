@@ -52,8 +52,12 @@ on:
         description: 'Self-check rounds before a proposal is published: 0 to 3, 0 turns it off. Round 1 is a full review; later rounds only verify the fixes.'
         type: string
         default: '2'
+      design-stage:
+        description: "Whether a merged intent starts the designer's spec PR. false turns the design stage off and keeps it, for a project whose sessions write the spec in place. A retry of a design is refused while it is off."
+        type: boolean
+        default: true
       build-stage:
-        description: "Whether a merged spec starts the implementer's build PR. false turns the build stage off and keeps it, for a project whose code PRs are written by hand for now; intents still start their design. A retry of a build is refused while it is off."
+        description: "Whether a merged spec starts the implementer's build PR. false turns the build stage off and keeps it, for a project whose code PRs are written by hand for now. A retry of a build is refused while it is off."
         type: boolean
         default: true
       reference-plan:
@@ -99,6 +103,7 @@ jobs:
           AFTER: ${{ github.sha }}
           RETRY_CHANGE: ${{ inputs.retry-change }}
           HARNESS_CHANGE_PREFIX: ${{ inputs.change-prefix }}
+          HARNESS_DESIGN_STAGE: ${{ inputs.design-stage }}
           HARNESS_BUILD_STAGE: ${{ inputs.build-stage }}
         run: |
           if [[ "$EVENT" == workflow_dispatch ]]; then

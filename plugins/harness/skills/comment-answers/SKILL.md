@@ -25,7 +25,7 @@ A reviewer with write access commented on lines of a PR. Answer every thread you
 
 Two to five plain sentences, shown in the thread under the name of your role. Give the reason, with the file, line or record that supports it.
 
-- For `fix`, say what needs to change and why. Don't say it is done: the change is made after your answer and arrives in a separate PR.
+- For `fix`, say what needs to change and why. In the CI run, don't say it is done: the change is made after your answer. In a session, make the change first, then say what changed.
 - For `push_back`, give your reason, then what would change your mind or what the reviewer needs to decide.
 - Don't thank, praise or apologise.
 
