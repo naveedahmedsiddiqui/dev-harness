@@ -115,7 +115,7 @@ jobs:
     needs: identify
     if: contains(needs.identify.outputs.reviews, '"kind":"build"')
     runs-on: ubuntu-latest
-    timeout-minutes: 12
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
         with: {persist-credentials: false}
